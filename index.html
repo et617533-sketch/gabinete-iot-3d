@@ -1,0 +1,2188 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Gemelo Digital 3D — Gabinete Industrial IoT (SCADA + MQ-2 + MQTT Nube)</title>
+  <style>
+    /* =========================================================================
+       CSS PURO EMBEBIDO — SCADA INDUSTRIAL OSCURO Y LAYOUT RESPONSIVO
+       ========================================================================= */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden;
+      background: #0b1120; color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex; flex-direction: row; width: 100%; height: 100%;
+      overflow: hidden; background: #0b1120;
+    }
+
+    /* ======================== VISOR 3D ======================== */
+    .viewport-wrap {
+      position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; height: 100%;
+      background: radial-gradient(circle at 50% 42%, #172542 0%, #0b1120 76%);
+      overflow: hidden; user-select: none; -webkit-user-select: none;
+    }
+    #canvas-container {
+      width: 100%; height: 100%; display: block; position: relative;
+      touch-action: none; cursor: grab;
+    }
+    #canvas-container:active { cursor: grabbing; }
+    #canvas-container canvas { display: block; width: 100% !important; height: 100% !important; }
+
+    /* HUD Superior */
+    .hud-top {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; pointer-events: none; z-index: 10;
+    }
+    .hud-badge {
+      pointer-events: auto;
+      background: rgba(17, 24, 39, 0.86);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px; padding: 9px 13px;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      max-width: 440px;
+    }
+    .hud-title { font-size: 13px; font-weight: 700; color: #f8fafc; }
+    .hud-subtitle { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .hud-pills-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.35px;
+      padding: 4px 9px; border-radius: 999px; text-transform: uppercase;
+      border: 1px solid transparent;
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .pill-sealed { background: rgba(16,185,129,0.16); color: #34d399; border-color: rgba(52,211,153,0.4); }
+    .pill-sealed .status-dot { background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .pill-vent1 { background: rgba(56,189,248,0.18); color: #38bdf8; border-color: rgba(56,189,248,0.45); }
+    .pill-vent1 .status-dot { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+    .pill-vent2 { background: rgba(249,115,22,0.2); color: #fb923c; border-color: rgba(251,146,60,0.5); }
+    .pill-vent2 .status-dot { background: #f97316; box-shadow: 0 0 8px #f97316; }
+    .pill-maint { background: rgba(245,158,11,0.2); color: #fbbf24; border-color: rgba(251,191,36,0.5); }
+    .pill-maint .status-dot { background: #f59e0b; animation: pulseDot 0.9s infinite; }
+    .pill-estop, .pill-smoke {
+      background: rgba(239,68,68,0.26); color: #fca5a5; border-color: rgba(248,113,113,0.7);
+      animation: pulseBorder 0.75s infinite;
+    }
+    .pill-estop .status-dot, .pill-smoke .status-dot { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+    .pill-homing { background: rgba(139,92,246,0.22); color: #c4b5fd; border-color: rgba(167,139,250,0.5); }
+    .pill-homing .status-dot { background: #a78bfa; animation: pulseDot 0.6s infinite; }
+    .pill-filter-warn {
+      background: rgba(245,158,11,0.25); color: #fde68a; border-color: rgba(245,158,11,0.65);
+      animation: pulseDot 1.1s infinite;
+    }
+    .pill-filter-warn .status-dot { background: #f59e0b; }
+
+    @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.45); }
+      50% { box-shadow: 0 0 14px 2px rgba(239,68,68,0.78); }
+    }
+
+    .hint-badge {
+      pointer-events: none; background: rgba(17,24,39,0.75);
+      border: 1px solid rgba(148,163,184,0.18); border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; color: #94a3b8;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    /* Barra de Presets de Cámara */
+    .camera-bar {
+      position: absolute; bottom: 12px; left: 12px; right: 12px;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+      pointer-events: none; z-index: 10;
+    }
+    .cam-btn {
+      pointer-events: auto; background: rgba(17,24,39,0.86); color: #cbd5e1;
+      border: 1px solid rgba(148,163,184,0.25); border-radius: 8px;
+      padding: 7px 11px; font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: all 0.16s ease; backdrop-filter: blur(6px); white-space: nowrap;
+    }
+    .cam-btn:hover { background: rgba(30,58,138,0.85); color: #fff; border-color: #38bdf8; }
+    .cam-btn.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff;
+      border-color: #7dd3fc; box-shadow: 0 0 12px rgba(56,189,248,0.38);
+    }
+
+    /* Toast */
+    #toast-box {
+      position: absolute; top: 88px; left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      background: rgba(17,24,39,0.95); border: 1px solid #38bdf8; color: #f8fafc;
+      padding: 8px 16px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.55); opacity: 0; pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease; z-index: 30;
+      text-align: center; max-width: 90%;
+    }
+    #toast-box.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Overlay de Carga / Error WebGL */
+    #status-overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(11,17,32,0.92); z-index: 50; padding: 20px;
+    }
+    #status-overlay.hidden { display: none; }
+    .status-card {
+      background: #111827; border: 1px solid #334155; border-radius: 14px;
+      padding: 20px 24px; max-width: 440px; width: 100%; text-align: center;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .status-card.error { border-color: #ef4444; background: #2a141c; }
+    .spinner {
+      width: 34px; height: 34px; border: 3px solid rgba(56,189,248,0.2);
+      border-top-color: #38bdf8; border-radius: 50%; margin: 0 auto 12px auto;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ======================== PANEL SCADA LATERAL ======================== */
+    .scada-panel {
+      width: 392px; flex: 0 0 392px; height: 100%;
+      background: #0f172a; border-left: 1px solid #1e293b;
+      display: flex; flex-direction: column; overflow: hidden; z-index: 20;
+    }
+    .scada-header {
+      padding: 11px 14px;
+      background: linear-gradient(180deg, #16223a 0%, #0f172a 100%);
+      border-bottom: 1px solid #1e293b;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-shrink: 0;
+    }
+    .scada-header-title {
+      font-size: 12.5px; font-weight: 800; letter-spacing: 0.5px; color: #f1f5f9;
+      text-transform: uppercase; display: flex; align-items: center; gap: 7px;
+    }
+    .mode-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px; padding: 2px 7px; border-radius: 6px;
+      background: rgba(56,189,248,0.18); color: #38bdf8;
+      border: 1px solid rgba(56,189,248,0.4);
+    }
+    .mobile-toggle-btn {
+      display: none; background: #1e293b; color: #e2e8f0;
+      border: 1px solid #334155; border-radius: 8px;
+      padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+
+    .scada-body {
+      flex: 1 1 auto; overflow-y: auto; padding: 11px 13px 22px 13px;
+      display: flex; flex-direction: column; gap: 11px;
+      scrollbar-width: thin; scrollbar-color: #334155 #0f172a;
+    }
+
+    /* Selector Fuente de Datos */
+    .source-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      background: #0b1120; padding: 4px; border-radius: 10px; border: 1px solid #1e293b;
+    }
+    .source-tab {
+      border: none; border-radius: 7px; padding: 7px 8px;
+      font-size: 11.5px; font-weight: 700; cursor: pointer;
+      background: transparent; color: #94a3b8; transition: all 0.16s ease;
+    }
+    .source-tab.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb); color: #ffffff;
+      box-shadow: 0 2px 10px rgba(56,189,248,0.3);
+    }
+
+    /* Tarjetas SCADA */
+    .card {
+      background: #111827; border: 1px solid #1f2937; border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .card-title {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.65px;
+      text-transform: uppercase; color: #94a3b8; margin-bottom: 8px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+
+    /* Banner de Alerta Crítica / Predictiva */
+    .alert-banner {
+      display: none; border-radius: 10px; padding: 9px 11px;
+      font-size: 11.5px; font-weight: 700; line-height: 1.35;
+    }
+    .alert-banner.show { display: block; }
+    .alert-danger {
+      background: rgba(239,68,68,0.2); border: 1px solid #ef4444; color: #fecaca;
+    }
+    .alert-warn {
+      background: rgba(245,158,11,0.18); border: 1px solid #f59e0b; color: #fde68a;
+    }
+
+    /* Telemetría */
+    .telemetry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+    .metric-box {
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 9px; padding: 7px 9px;
+    }
+    .metric-label {
+      font-size: 9.5px; color: #64748b; text-transform: uppercase;
+      letter-spacing: 0.4px; font-weight: 700;
+    }
+    .metric-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14.5px; font-weight: 700; color: #f8fafc; margin-top: 2px;
+    }
+    .metric-value.small { font-size: 11px; font-family: inherit; }
+    .val-green { color: #34d399; }
+    .val-blue { color: #38bdf8; }
+    .val-amber { color: #fbbf24; }
+    .val-red { color: #f87171; }
+    .val-muted { color: #94a3b8; }
+
+    .angle-track {
+      width: 100%; height: 6px; background: #0b1120; border-radius: 999px;
+      overflow: hidden; margin-top: 7px; border: 1px solid #1e293b;
+    }
+    .angle-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #10b981, #38bdf8, #f97316);
+      transition: width 0.08s linear;
+    }
+    .legend-row {
+      display: flex; justify-content: space-between; font-size: 10px;
+      color: #64748b; margin-top: 4px;
+    }
+
+    /* Controles WebSocket / MQTT */
+    .ws-panel { display: none; flex-direction: column; gap: 8px; }
+    .ws-panel.visible { display: flex; }
+    .input-row { display: flex; gap: 6px; align-items: center; }
+    .scada-input, .scada-select {
+      width: 100%; background: #0b1120; color: #f8fafc;
+      border: 1px solid #334155; border-radius: 8px;
+      padding: 7px 9px; font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    .scada-select { font-family: inherit; font-weight: 600; cursor: pointer; }
+    .scada-input:focus, .scada-select:focus { border-color: #38bdf8; }
+    .ws-status-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; font-weight: 700;
+    }
+    .lwt-pill {
+      display: flex; align-items: center; justify-content: space-between;
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 8px;
+      padding: 6px 9px; font-size: 11px; font-weight: 700;
+    }
+    .code-box {
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 8px;
+      padding: 7px 9px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px; color: #7dd3fc; overflow-x: auto; white-space: pre-wrap;
+      word-break: break-all; line-height: 1.4;
+    }
+
+    /* Sliders */
+    .slider-group { margin-bottom: 9px; }
+    .slider-group:last-child { margin-bottom: 0; }
+    .slider-header {
+      display: flex; justify-content: space-between; align-items: baseline;
+      margin-bottom: 4px; font-size: 11.5px; font-weight: 600;
+    }
+    .slider-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px; font-weight: 700; color: #38bdf8;
+    }
+    input[type="range"] {
+      width: 100%; height: 6px; border-radius: 999px; background: #1e293b;
+      outline: none; -webkit-appearance: none; appearance: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
+      border-radius: 50%; background: #38bdf8; border: 2px solid #f8fafc;
+      box-shadow: 0 0 8px rgba(56,189,248,0.7); cursor: pointer;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 16px; height: 16px; border-radius: 50%; background: #38bdf8;
+      border: 2px solid #f8fafc; box-shadow: 0 0 8px rgba(56,189,248,0.7); cursor: pointer;
+    }
+    .threshold-bar {
+      display: flex; justify-content: space-between; font-size: 9.5px;
+      color: #64748b; margin-top: 3px;
+    }
+
+    /* Umbrales configurables */
+    .setpoints-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    }
+    .sp-field label {
+      display: block; font-size: 9.5px; font-weight: 700; color: #94a3b8;
+      margin-bottom: 3px; text-transform: uppercase;
+    }
+    .sp-field input {
+      width: 100%; background: #0b1120; color: #f8fafc;
+      border: 1px solid #334155; border-radius: 7px; padding: 5px 7px;
+      font-size: 12px; font-family: monospace; font-weight: 700;
+    }
+
+    /* Botones SCADA */
+    .btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .scada-btn {
+      display: flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 8px 8px; border-radius: 8px; border: 1px solid #2a3b5c;
+      background: #1a2742; color: #e2e8f0; font-size: 11px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease; text-align: center; line-height: 1.2;
+    }
+    .scada-btn:hover { background: #233559; border-color: #475569; }
+    .scada-btn:active { transform: scale(0.97); }
+    .scada-btn.active-blue {
+      background: linear-gradient(135deg, #0369a1, #1d4ed8);
+      border-color: #38bdf8; color: #fff;
+    }
+    .scada-btn.active-amber {
+      background: linear-gradient(135deg, #b45309, #d97706);
+      border-color: #fbbf24; color: #fff;
+    }
+    .scada-btn.active-green {
+      background: linear-gradient(135deg, #047857, #059669);
+      border-color: #34d399; color: #fff;
+    }
+    .scada-btn.active-red {
+      background: linear-gradient(135deg, #991b1b, #dc2626);
+      border-color: #f87171; color: #fff;
+    }
+    .scada-btn.full { grid-column: span 2; }
+    .btn-estop {
+      background: linear-gradient(135deg, #991b1b, #dc2626);
+      border: 1px solid #f87171; color: #fff; font-weight: 800;
+      letter-spacing: 0.45px; text-transform: uppercase; padding: 10px;
+    }
+    .btn-rearm {
+      background: linear-gradient(135deg, #047857, #10b981);
+      border: 1px solid #6ee7b7; color: #fff; font-weight: 800;
+      letter-spacing: 0.45px; text-transform: uppercase; padding: 10px;
+      box-shadow: 0 0 16px rgba(16,185,129,0.5);
+    }
+
+    /* Gráfica 2D */
+    #live-chart {
+      width: 100%; height: 112px; display: block;
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 8px;
+    }
+
+    /* Bitácora de Eventos */
+    .log-list {
+      max-height: 132px; overflow-y: auto; background: #0b1120;
+      border: 1px solid #1e293b; border-radius: 8px; padding: 6px;
+      display: flex; flex-direction: column; gap: 4px;
+      font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .log-item {
+      display: flex; gap: 6px; padding: 3px 5px; border-radius: 5px;
+      background: rgba(30,41,59,0.45); line-height: 1.3;
+    }
+    .log-time { color: #64748b; flex-shrink: 0; }
+    .log-sev-info { color: #38bdf8; }
+    .log-sev-ok { color: #34d399; }
+    .log-sev-warn { color: #fbbf24; }
+    .log-sev-crit { color: #f87171; font-weight: 700; }
+
+    /* Desplegable JSON */
+    details.ref-details {
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 9px; padding: 7px 9px;
+    }
+    details.ref-details summary {
+      cursor: pointer; font-size: 11px; font-weight: 700; color: #38bdf8;
+      list-style: none; display: flex; justify-content: space-between; align-items: center;
+    }
+    details.ref-details summary::-webkit-details-marker { display: none; }
+
+    /* ======================== RESPONSIVO MÓVIL ======================== */
+    @media (max-width: 900px) {
+      .app-shell { flex-direction: column; }
+      .viewport-wrap { flex: 1 1 52%; width: 100%; min-height: 44vh; height: auto; }
+      .scada-panel {
+        width: 100%; flex: 0 0 auto; height: 48vh; max-height: 48vh;
+        border-left: none; border-top: 1px solid #1e293b; transition: height 0.22s ease;
+      }
+      .scada-panel.collapsed { height: 44px; max-height: 44px; }
+      .scada-panel.collapsed .scada-body { display: none; }
+      .mobile-toggle-btn { display: inline-flex; }
+      .hint-badge, .hud-subtitle { display: none; }
+      .cam-btn { padding: 5px 8px; font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== VISOR 3D INTERACTIVO ==================== -->
+    <main class="viewport-wrap" id="viewport-wrap">
+      <div id="canvas-container"></div>
+
+      <!-- HUD Superior -->
+      <div class="hud-top">
+        <div class="hud-badge">
+          <div class="hud-title">🏭 Gemelo Digital 3D — Gabinete Industrial IoT</div>
+          <div class="hud-subtitle">Sellado Doble Solaire + Flujo Cruzado + MQ-2 (A7) + MQTT/WSS</div>
+          <div class="hud-pills-row">
+            <div id="hud-status-pill" class="status-pill pill-sealed">
+              <span class="status-dot"></span>
+              <span id="hud-status-text">SELLADO DOBLE 100%</span>
+            </div>
+            <div id="hud-filter-pill" class="status-pill pill-filter-warn" style="display:none;">
+              <span class="status-dot"></span>
+              <span>POSIBLE FILTRO OBSTRUIDO</span>
+            </div>
+          </div>
+        </div>
+        <div class="hint-badge">
+          <span>🖱️ Arrastrar: Rotar</span><span>•</span><span>🔍 Rueda/Pellizco: Zoom</span>
+        </div>
+      </div>
+
+      <div id="toast-box"></div>
+
+      <!-- Presets de Cámara -->
+      <div class="camera-bar" id="camera-bar">
+        <button class="cam-btn active" data-preset="general">Vista General</button>
+        <button class="cam-btn" data-preset="exhaust">Escotilla Solaire (Der.)</button>
+        <button class="cam-btn" data-preset="intake">Admisión Izq. (Persiana + Filtro)</button>
+        <button class="cam-btn" data-preset="limit">Final de Carrera (0°)</button>
+        <button class="cam-btn" data-preset="interior">Interior PLC / VFD / MQ-2</button>
+      </div>
+
+      <!-- Pantalla de Carga / Error WebGL -->
+      <div id="status-overlay">
+        <div class="status-card" id="status-card">
+          <div class="spinner" id="status-spinner"></div>
+          <div id="status-title" style="font-size:15px;font-weight:700;color:#f8fafc;">Inicializando Gemelo Digital 3D…</div>
+          <div id="status-msg" style="font-size:12px;color:#94a3b8;margin-top:6px;">Cargando Three.js r128 y escena industrial…</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== PANEL SCADA LATERAL ==================== -->
+    <aside class="scada-panel" id="scada-panel">
+      <div class="scada-header">
+        <div class="scada-header-title">
+          <span>⚡ SCADA IoT</span>
+          <span class="mode-tag" id="header-source-tag">SIMULACIÓN</span>
+        </div>
+        <button class="mobile-toggle-btn" id="btn-mobile-toggle" type="button">▼ Ocultar</button>
+      </div>
+
+      <div class="scada-body">
+        <!-- SELECTOR DE FUENTE DE DATOS -->
+        <div class="source-tabs">
+          <button class="source-tab active" id="tab-sim" type="button">🧪 Simulación</button>
+          <button class="source-tab" id="tab-live" type="button">📡 En Vivo (Nube / WS)</button>
+        </div>
+
+        <!-- BANNERS DE ALERTA -->
+        <div id="banner-smoke" class="alert-banner alert-danger">
+          🚨 ALERTA CRÍTICA DE HUMO (MQ-2): Confinamiento activo — Persianas cerradas a 0° y ventiladores APAGADOS para cortar oxígeno.
+        </div>
+        <div id="banner-filter" class="alert-banner alert-warn">
+          ⚠️ ALERTA PREDICTIVA: Compuerta al 180° y ventiladores ON con temperatura &gt; 38 °C sostenida. Revisar posible filtro antipolvo obstruido.
+        </div>
+
+        <!-- PANEL DE CONEXIÓN EN VIVO (MQTT NUBE WSS / WEBSOCKET LOCAL) -->
+        <section class="card ws-panel" id="ws-panel">
+          <div class="card-title">
+            <span>Conexión Remota — ESP32</span>
+            <span id="ws-status-badge" class="val-red">● Desconectado</span>
+          </div>
+
+          <div>
+            <label for="live-protocol" class="metric-label" style="display:block;margin-bottom:4px;">Protocolo de Enlace</label>
+            <select id="live-protocol" class="scada-select">
+              <option value="mqtt" selected>☁️ MQTT Nube (WSS — Control a Distancia)</option>
+              <option value="ws">🔌 WebSocket Local (ws://192.168.4.1:81)</option>
+            </select>
+          </div>
+
+          <!-- Campos MQTT Nube (WSS) -->
+          <div id="mqtt-fields" style="display:flex;flex-direction:column;gap:7px;">
+            <div>
+              <label for="mqtt-url" class="metric-label" style="display:block;margin-bottom:3px;">Broker WSS URL</label>
+              <input type="text" id="mqtt-url" class="scada-input" value="wss://broker.hivemq.com:8884/mqtt" placeholder="wss://broker.hivemq.com:8884/mqtt" />
+            </div>
+            <div>
+              <label for="mqtt-prefix" class="metric-label" style="display:block;margin-bottom:3px;">Prefijo de Tópico</label>
+              <input type="text" id="mqtt-prefix" class="scada-input" value="edwin_gabinete_2026" placeholder="edwin_gabinete_2026" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <div>
+                <label for="mqtt-user" class="metric-label" style="display:block;margin-bottom:3px;">Usuario</label>
+                <input type="text" id="mqtt-user" class="scada-input" placeholder="Usuario (opcional)" autocomplete="off" />
+              </div>
+              <div>
+                <label for="mqtt-pass" class="metric-label" style="display:block;margin-bottom:3px;">Clave</label>
+                <input type="password" id="mqtt-pass" class="scada-input" placeholder="Clave (opcional)" autocomplete="off" />
+              </div>
+            </div>
+            <div class="lwt-pill">
+              <span style="color:#94a3b8;">Estado LWT:</span>
+              <span id="esp-lwt-badge" class="val-muted">ESP32: SIN SEÑAL</span>
+            </div>
+          </div>
+
+          <!-- Campos WebSocket Local -->
+          <div id="ws-local-fields" style="display:none;flex-direction:column;gap:4px;">
+            <label for="ws-url" class="metric-label" style="display:block;margin-bottom:3px;">URL WebSocket Local</label>
+            <div class="input-row">
+              <input type="text" id="ws-url" class="scada-input" value="ws://192.168.4.1:81" placeholder="ws://192.168.4.1:81" />
+            </div>
+          </div>
+
+          <div class="btn-grid">
+            <button class="scada-btn active-green" id="btn-ws-connect" type="button">🔌 Conectar</button>
+            <button class="scada-btn" id="btn-ws-disconnect" type="button">✖ Desconectar</button>
+          </div>
+          <div>
+            <div class="metric-label" style="margin-bottom:4px;">Última trama JSON recibida</div>
+            <div id="ws-last-json" class="code-box">Sin datos recibidos aún…</div>
+          </div>
+        </section>
+
+        <!-- TELEMETRÍA EN TIEMPO REAL -->
+        <section class="card">
+          <div class="card-title">
+            <span>Telemetría en Tiempo Real</span>
+            <span id="tel-vfd-badge" style="color:#34d399;font-family:monospace;">VFD: 60.0 Hz</span>
+          </div>
+          <div class="telemetry-grid">
+            <div class="metric-box">
+              <div class="metric-label">Temperatura</div>
+              <div class="metric-value val-blue" id="tel-temp">24.5 °C</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Humedad Rel.</div>
+              <div class="metric-value val-blue" id="tel-hum">48 %</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Sensor MQ-2 (A7)</div>
+              <div class="metric-value val-green" id="tel-mq2">85 ppm</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Ángulo Persianas</div>
+              <div class="metric-value" id="tel-angle">0.0°</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Limit Switch HOME</div>
+              <div class="metric-value small val-green" id="tel-limit">ACTIVADO (0°)</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Ventiladores / Luz</div>
+              <div class="metric-value small val-muted" id="tel-fans-light">OFF | LUZ ON</div>
+            </div>
+          </div>
+          <div class="angle-track"><div class="angle-fill" id="angle-fill-bar"></div></div>
+          <div class="legend-row">
+            <span>0° Sellado Doble</span>
+            <span>90° Nivel 1</span>
+            <span>180° Nivel 2</span>
+          </div>
+        </section>
+
+        <!-- CONTROLES DE SIMULACIÓN -->
+        <section class="card" id="sim-panel">
+          <div class="card-title">
+            <span>Variables de Simulación</span>
+            <button class="scada-btn" id="btn-sim-smoke" type="button" style="padding:4px 8px;font-size:10px;">🔥 Simular Humo</button>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="slider-temp">🌡️ Temperatura Interna</label>
+              <span class="slider-readout" id="label-temp">24.5 °C</span>
+            </div>
+            <input type="range" id="slider-temp" min="15" max="45" step="0.1" value="24.5" />
+            <div class="threshold-bar">
+              <span>15°C</span><span style="color:#34d399;">&lt;T1: 0°</span>
+              <span style="color:#38bdf8;">T1–T2: 90°</span><span style="color:#fb923c;">&gt;T2: 180°</span><span>45°C</span>
+            </div>
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="slider-hum">💧 Humedad Relativa</label>
+              <span class="slider-readout" id="label-hum">48 %</span>
+            </div>
+            <input type="range" id="slider-hum" min="20" max="95" step="1" value="48" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="slider-mq2">💨 Sensor MQ-2 Humo/Gas (Pin A7)</label>
+              <span class="slider-readout" id="label-mq2">85 ppm</span>
+            </div>
+            <input type="range" id="slider-mq2" min="0" max="1000" step="5" value="85" />
+            <div class="threshold-bar">
+              <span>0 ppm</span><span style="color:#34d399;">Normal</span>
+              <span style="color:#fbbf24;">Elevado</span><span style="color:#f87171;">≥ Umbral: Confinar</span><span>1000</span>
+            </div>
+          </div>
+
+          <div style="margin-top:8px;">
+            <label for="select-mq2-mode" class="metric-label" style="display:block;margin-bottom:4px;">Estado físico del Sensor MQ-2 (Pin A7)</label>
+            <select id="select-mq2-mode" class="scada-select">
+              <option value="connected">Conectado en A7 (Activo)</option>
+              <option value="reserved">Reservado / No instalado</option>
+            </select>
+          </div>
+        </section>
+
+        <!-- UMBRALES CONFIGURABLES -->
+        <section class="card">
+          <div class="card-title">
+            <span>Umbrales Automáticos (Setpoints)</span>
+            <button class="scada-btn" id="btn-apply-sp" type="button" style="padding:4px 8px;font-size:10px;">💾 Aplicar</button>
+          </div>
+          <div class="setpoints-grid">
+            <div class="sp-field">
+              <label for="sp-t1">T1 (°C)</label>
+              <input type="number" id="sp-t1" value="28.0" step="0.5" min="18" max="38" />
+            </div>
+            <div class="sp-field">
+              <label for="sp-t2">T2 (°C)</label>
+              <input type="number" id="sp-t2" value="32.0" step="0.5" min="22" max="42" />
+            </div>
+            <div class="sp-field">
+              <label for="sp-mq2">MQ2 (ppm)</label>
+              <input type="number" id="sp-mq2" value="400" step="10" min="150" max="900" />
+            </div>
+          </div>
+        </section>
+
+        <!-- COMANDOS DE OPERACIÓN Y SEGURIDAD -->
+        <section class="card">
+          <div class="card-title"><span>Comandos de Operación y Seguridad</span></div>
+          <div class="btn-grid">
+            <button class="scada-btn active-green" id="btn-light" type="button">💡 Luz Interna: ON</button>
+            <button class="scada-btn" id="btn-door" type="button">🚪 Puerta: Cerrada</button>
+            <button class="scada-btn" id="btn-xray" type="button">🩻 Rayos-X: OFF</button>
+            <button class="scada-btn" id="btn-maint" type="button">🔧 Mantenimiento</button>
+            <button class="scada-btn full" id="btn-homing" type="button">🎯 Ejecutar Homing (0° HOME)</button>
+            <button class="scada-btn btn-estop full" id="btn-estop" type="button">🛑 Paro de Emergencia</button>
+          </div>
+        </section>
+
+        <!-- GRÁFICA EN VIVO -->
+        <section class="card">
+          <div class="card-title">
+            <span>Tendencia en Vivo (Últimos 60 puntos)</span>
+            <span style="font-size:9.5px;"><span style="color:#38bdf8;">■ Temp °C</span> &nbsp;<span style="color:#f59e0b;">■ MQ-2 ppm</span></span>
+          </div>
+          <canvas id="live-chart" width="350" height="112"></canvas>
+        </section>
+
+        <!-- BITÁCORA DE EVENTOS SCADA + EXPORTAR CSV -->
+        <section class="card">
+          <div class="card-title">
+            <span>Bitácora de Eventos SCADA</span>
+            <button class="scada-btn" id="btn-export-csv" type="button" style="padding:4px 8px;font-size:10px;">📥 Exportar CSV</button>
+          </div>
+          <div class="log-list" id="event-log"></div>
+        </section>
+
+        <!-- REFERENCIA DE TRAMA JSON ESP32 -->
+        <details class="ref-details">
+          <summary><span>📋 Referencia Trama JSON (ESP32 ↔ Dashboard)</span><span>▼</span></summary>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+            <div class="metric-label">Tópicos MQTT (&lt;prefijo&gt; = edwin_gabinete_2026):</div>
+            <div class="code-box">Sub: edwin_gabinete_2026/telemetria
+Sub: edwin_gabinete_2026/estado (ONLINE / OFFLINE)
+Pub: edwin_gabinete_2026/comandos</div>
+            <div class="metric-label">Telemetría recibida desde ESP32:</div>
+            <div class="code-box">{"temp":29.5,"hum":54,"pos":90,"fan":1,"gas":110,"smoke":0,"maint":0,"estop":0,"home":0,"light":1,"real":1}</div>
+            <div class="metric-label">Comandos enviados hacia ESP32:</div>
+            <div class="code-box">{"light":1} / {"light":0}
+{"maint":1} / {"maint":0}
+{"cmd":"homing"}
+{"estop":1} / {"reset":1}
+{"cmd":"setpoints","t1":28.0,"t2":32.0,"mq2_max":400}</div>
+          </div>
+        </details>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    /* =========================================================================
+       CARGADOR RESILIENTE DE THREE.JS r128 + MQTT.JS EN DOMCONTENTLOADED
+       ========================================================================= */
+    (function loadLibrariesResilient() {
+      const THREE_PRIMARY = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+      const THREE_FALLBACK = "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js";
+      const MQTT_PRIMARY = "https://unpkg.com/mqtt/dist/mqtt.min.js";
+      const MQTT_FALLBACK = "https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js";
+
+      function onDomReady(fn) {
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", fn, { once: true });
+        } else {
+          fn();
+        }
+      }
+
+      function showFatalError(title, detail) {
+        onDomReady(() => {
+          const overlay = document.getElementById("status-overlay");
+          const card = document.getElementById("status-card");
+          const spinner = document.getElementById("status-spinner");
+          if (overlay) overlay.classList.remove("hidden");
+          if (card) card.classList.add("error");
+          if (spinner) spinner.style.display = "none";
+          const tEl = document.getElementById("status-title");
+          const mEl = document.getElementById("status-msg");
+          if (tEl) tEl.textContent = title;
+          if (mEl) mEl.textContent = detail;
+        });
+      }
+
+      function inject(src, ok, fail) {
+        const s = document.createElement("script");
+        s.src = src; s.async = true; s.onload = ok; s.onerror = fail;
+        document.head.appendChild(s);
+      }
+
+      function loadMqtt(done) {
+        if (typeof window.mqtt !== "undefined") { done(); return; }
+        inject(MQTT_PRIMARY, () => {
+          if (typeof window.mqtt !== "undefined") done();
+          else inject(MQTT_FALLBACK, done, done);
+        }, () => {
+          inject(MQTT_FALLBACK, done, done);
+        });
+      }
+
+      function boot() {
+        onDomReady(() => {
+          if (typeof window.THREE === "undefined") {
+            showFatalError("Error al cargar Three.js r128", "No se pudo inicializar THREE desde los CDN.");
+            return;
+          }
+          loadMqtt(() => {
+            try {
+              initApp();
+            } catch (err) {
+              console.error(err);
+              showFatalError("Error WebGL / Inicialización 3D", err && err.message ? err.message : String(err));
+            }
+          });
+        });
+      }
+
+      if (typeof window.THREE !== "undefined") { boot(); return; }
+      inject(THREE_PRIMARY, () => {
+        if (typeof window.THREE !== "undefined") boot();
+        else inject(THREE_FALLBACK, boot, () => showFatalError("Error de red CDN", "Falló la carga desde cdnjs y jsDelivr."));
+      }, () => {
+        onDomReady(() => {
+          const msg = document.getElementById("status-msg");
+          if (msg) msg.textContent = "Reintentando Three.js desde jsDelivr…";
+        });
+        inject(THREE_FALLBACK, boot, () => showFatalError("Error de red CDN", "No se pudo cargar Three.js r128."));
+      });
+    })();
+
+    /* =========================================================================
+       APLICACIÓN PRINCIPAL: GEMELO DIGITAL 3D + SCADA + MQ-2 + MQTT / WS
+       ========================================================================= */
+    function initApp() {
+      const container = document.getElementById("canvas-container");
+      const viewportWrap = document.getElementById("viewport-wrap");
+
+      // Verificar soporte WebGL
+      const testCanvas = document.createElement("canvas");
+      const gl = testCanvas.getContext("webgl2") || testCanvas.getContext("webgl") || testCanvas.getContext("experimental-webgl");
+      if (!gl) throw new Error("WebGL no está disponible en este navegador o dispositivo.");
+
+      /* -----------------------------------------------------------------------
+         1. ESTADO DEL SISTEMA SCADA
+         ----------------------------------------------------------------------- */
+      const state = {
+        dataSource: "sim",        // "sim" | "live"
+        liveProtocol: "mqtt",     // "mqtt" | "ws"
+        temp: 24.5,
+        humidity: 48,
+        mq2: 85,
+        mq2Installed: true,       // true = Conectado en A7, false = Reservado
+        t1: 28.0,
+        t2: 32.0,
+        mq2Max: 400,
+        lightOn: true,
+        savedLightBeforeEStop: true,
+        doorOpen: false,
+        doorAngle: 0,
+        xrayOn: false,
+        maintenanceMode: false,
+        maintPhase: 0,
+        eStop: false,
+        smokeAlarm: false,
+        liveSmoke: false,
+        homingActive: false,
+        homingHoldTimer: 0,
+        currentAngle: 0,
+        targetAngle: 0,
+        fanLevel: 0,              // 0 OFF, 1 N1/MANT, 2 N2 MAX
+        fanSpeed: 0,
+        limitSwitchActive: true,
+        clogTimer: 0,
+        clogAlert: false,
+        vfdText: "60.0 Hz",
+        lastLcdSig: "",
+        lastVfdSig: "",
+        elapsed: 0,
+        // Live MQTT / WS
+        mqttClient: null,
+        mqttPrefix: "edwin_gabinete_2026",
+        ws: null,
+        wsState: "disconnected",  // disconnected | connecting | connected
+        // Chart & Logs
+        historyTemp: [],
+        historyMq2: [],
+        chartTimer: 0,
+        events: []
+      };
+
+      /* -----------------------------------------------------------------------
+         2. BITÁCORA DE EVENTOS SCADA Y EXPORTACIÓN CSV
+         ----------------------------------------------------------------------- */
+      const eventLogEl = document.getElementById("event-log");
+      function logEvent(sev, msg) {
+        const now = new Date();
+        const ts = now.toTimeString().slice(0, 8);
+        state.events.unshift({
+          ts, sev, msg,
+          temp: state.temp.toFixed(1),
+          hum: Math.round(state.humidity),
+          mq2: state.mq2Installed ? Math.round(state.mq2) : "N/A",
+          pos: Math.round(state.currentAngle)
+        });
+        if (state.events.length > 80) state.events.pop();
+
+        const row = document.createElement("div");
+        row.className = "log-item";
+        row.innerHTML = `<span class="log-time">[${ts}]</span><span class="log-sev-${sev}">${msg}</span>`;
+        eventLogEl.prepend(row);
+        while (eventLogEl.children.length > 50) eventLogEl.removeChild(eventLogEl.lastChild);
+      }
+
+      function exportEventsCSV() {
+        const header = "Hora,Severidad,Evento,Temp_C,Humedad_%,MQ2_ppm,Angulo_deg\n";
+        const rows = state.events.slice().reverse().map(e =>
+          `${e.ts},${e.sev},"${e.msg.replace(/"/g, '""')}",${e.temp},${e.hum},${e.mq2},${e.pos}`
+        ).join("\n");
+        const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `scada_gabinete_iot_${new Date().toISOString().slice(0,19).replace(/[:T]/g,"-")}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("📥 Bitácora SCADA exportada a CSV");
+      }
+
+      /* -----------------------------------------------------------------------
+         3. ESCENA THREE.JS, CÁMARA Y RENDERIZADOR
+         ----------------------------------------------------------------------- */
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b1120);
+      scene.fog = new THREE.Fog(0x0b1120, 7.5, 16.5);
+
+      const initW = Math.max(viewportWrap.clientWidth || window.innerWidth, 300);
+      const initH = Math.max(viewportWrap.clientHeight || window.innerHeight, 260);
+      const camera = new THREE.PerspectiveCamera(40, initW / initH, 0.08, 40);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(initW, initH, false);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+
+      container.innerHTML = "";
+      container.appendChild(renderer.domElement);
+
+      /* -----------------------------------------------------------------------
+         4. CONTROLES ORBITALES NATIVOS (MOUSE + TÁCTIL) Y PRESETS
+         ----------------------------------------------------------------------- */
+      const CAMERA_PRESETS = {
+        general:  { theta: 0.48,  phi: 1.32, radius: 3.45, target: [0.0, 0.02, 0.0] },
+        exhaust:  { theta: 1.24,  phi: 1.36, radius: 1.72, target: [0.74, 0.34, 0.06] },
+        intake:   { theta: -1.16, phi: 1.44, radius: 1.68, target: [-0.72, -0.40, 0.04] },
+        limit:    { theta: 1.05,  phi: 1.34, radius: 1.05, target: [0.76, 0.66, 0.24] },
+        interior: { theta: 0.06,  phi: 1.46, radius: 1.82, target: [0.0, 0.14, -0.15] }
+      };
+
+      const orbit = {
+        theta: CAMERA_PRESETS.general.theta, phi: CAMERA_PRESETS.general.phi,
+        radius: CAMERA_PRESETS.general.radius, target: new THREE.Vector3(...CAMERA_PRESETS.general.target),
+        desiredTheta: CAMERA_PRESETS.general.theta, desiredPhi: CAMERA_PRESETS.general.phi,
+        desiredRadius: CAMERA_PRESETS.general.radius, desiredTarget: new THREE.Vector3(...CAMERA_PRESETS.general.target),
+        dragging: false, lastX: 0, lastY: 0, pinchDist: 0
+      };
+
+      function applyCameraPreset(name) {
+        const p = CAMERA_PRESETS[name];
+        if (!p) return;
+        orbit.desiredTheta = p.theta; orbit.desiredPhi = p.phi; orbit.desiredRadius = p.radius;
+        orbit.desiredTarget.set(p.target[0], p.target[1], p.target[2]);
+        document.querySelectorAll(".cam-btn").forEach(b => b.classList.toggle("active", b.dataset.preset === name));
+      }
+
+      const domEl = renderer.domElement;
+      domEl.addEventListener("mousedown", e => { orbit.dragging = true; orbit.lastX = e.clientX; orbit.lastY = e.clientY; });
+      window.addEventListener("mouseup", () => { orbit.dragging = false; });
+      window.addEventListener("mousemove", e => {
+        if (!orbit.dragging) return;
+        orbit.desiredTheta -= (e.clientX - orbit.lastX) * 0.0075;
+        orbit.desiredPhi = Math.max(0.18, Math.min(Math.PI - 0.14, orbit.desiredPhi - (e.clientY - orbit.lastY) * 0.0075));
+        orbit.lastX = e.clientX; orbit.lastY = e.clientY;
+      });
+      domEl.addEventListener("wheel", e => {
+        e.preventDefault();
+        orbit.desiredRadius = Math.max(0.85, Math.min(6.8, orbit.desiredRadius + e.deltaY * 0.0024));
+      }, { passive: false });
+      domEl.addEventListener("touchstart", e => {
+        if (e.touches.length === 1) { orbit.dragging = true; orbit.lastX = e.touches[0].clientX; orbit.lastY = e.touches[0].clientY; }
+        else if (e.touches.length === 2) {
+          orbit.dragging = false;
+          orbit.pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        }
+      }, { passive: true });
+      domEl.addEventListener("touchmove", e => {
+        e.preventDefault();
+        if (e.touches.length === 1 && orbit.dragging) {
+          orbit.desiredTheta -= (e.touches[0].clientX - orbit.lastX) * 0.009;
+          orbit.desiredPhi = Math.max(0.18, Math.min(Math.PI - 0.14, orbit.desiredPhi - (e.touches[0].clientY - orbit.lastY) * 0.009));
+          orbit.lastX = e.touches[0].clientX; orbit.lastY = e.touches[0].clientY;
+        } else if (e.touches.length === 2) {
+          const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+          orbit.desiredRadius = Math.max(0.85, Math.min(6.8, orbit.desiredRadius + (orbit.pinchDist - d) * 0.008));
+          orbit.pinchDist = d;
+        }
+      }, { passive: false });
+      domEl.addEventListener("touchend", () => { orbit.dragging = false; });
+
+      function updateOrbitCamera(dt) {
+        const k = 1 - Math.exp(-8.5 * dt);
+        orbit.theta += (orbit.desiredTheta - orbit.theta) * k;
+        orbit.phi += (orbit.desiredPhi - orbit.phi) * k;
+        orbit.radius += (orbit.desiredRadius - orbit.radius) * k;
+        orbit.target.lerp(orbit.desiredTarget, k);
+        const sp = Math.sin(orbit.phi);
+        camera.position.set(
+          orbit.target.x + orbit.radius * sp * Math.sin(orbit.theta),
+          orbit.target.y + orbit.radius * Math.cos(orbit.phi),
+          orbit.target.z + orbit.radius * sp * Math.cos(orbit.theta)
+        );
+        camera.lookAt(orbit.target);
+      }
+
+      /* -----------------------------------------------------------------------
+         5. ILUMINACIÓN Y ENTORNO
+         ----------------------------------------------------------------------- */
+      scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9));
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+      keyLight.position.set(3.8, 4.6, 4.2);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.bias = -0.0005;
+      scene.add(keyLight);
+
+      const fillLeft = new THREE.DirectionalLight(0xcbd5e1, 0.65);
+      fillLeft.position.set(-4.2, 2.2, 2.6);
+      scene.add(fillLeft);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+      rimLight.position.set(-2.5, 3.0, -4.0);
+      scene.add(rimLight);
+
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(18, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.88, metalness: 0.15 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -1.08;
+      floor.receiveShadow = true;
+      scene.add(floor);
+      const grid = new THREE.GridHelper(12, 24, 0x1e3a5f, 0x152238);
+      grid.position.y = -1.078;
+      scene.add(grid);
+
+      /* -----------------------------------------------------------------------
+         6. TEXTURAS DINÁMICAS (FILTRO, LCD 1602, VFD, PARTÍCULAS)
+         ----------------------------------------------------------------------- */
+      function createDustFilterTexture() {
+        const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#334155"; ctx.fillRect(0, 0, 256, 256);
+        for (let y = 0; y < 256; y += 16) {
+          const g = ctx.createLinearGradient(0, y, 0, y + 16);
+          g.addColorStop(0, "#475569"); g.addColorStop(0.45, "#94a3b8"); g.addColorStop(1, "#1e293b");
+          ctx.fillStyle = g; ctx.fillRect(0, y, 256, 16);
+        }
+        ctx.strokeStyle = "rgba(15,23,42,0.65)"; ctx.lineWidth = 1.5;
+        for (let i = 0; i < 256; i += 8) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+        }
+        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 18; ctx.strokeRect(0, 0, 256, 256);
+        const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; return tex;
+      }
+
+      // LCD 1602
+      const lcdCanvas = document.createElement("canvas"); lcdCanvas.width = 512; lcdCanvas.height = 176;
+      const lcdCtx = lcdCanvas.getContext("2d");
+      const lcdTexture = new THREE.CanvasTexture(lcdCanvas); lcdTexture.encoding = THREE.sRGBEncoding;
+
+      function updateLcdTexture() {
+        const tStr = state.temp.toFixed(1).padStart(4, " ");
+        const hStr = String(Math.round(state.humidity)).padStart(2, " ");
+        const aStr = String(Math.round(state.currentAngle)).padStart(3, " ");
+        const mqStr = state.mq2Installed ? String(Math.round(state.mq2)).padStart(3, " ") : "RES";
+        const lChar = (state.lightOn && !state.eStop) ? "1" : "0";
+        const fChar = state.fanLevel > 0 ? "1" : "0";
+
+        let line1 = `T:${tStr}C H:${hStr}% G:${mqStr}`;
+        let line2 = `P:${aStr}d F:${fChar} L:${lChar} OK `;
+        let alertMode = false;
+
+        if (state.eStop) {
+          line1 = "!! EMERGENCIA !!";
+          line2 = "PULSE P/REARMAR ";
+          alertMode = true;
+        } else if (state.smokeAlarm) {
+          line1 = "!! ALERTA HUMO!!";
+          line2 = `CONFINAR G:${mqStr} `;
+          alertMode = true;
+        } else if (state.homingActive) {
+          line1 = "Calibrando...   ";
+          line2 = `Homing P:${aStr}d  `;
+        } else if (state.maintenanceMode) {
+          line1 = "MODO MANTENIM.  ";
+          line2 = `P:${aStr}d F:1 L:${lChar} `;
+        } else if (state.currentAngle <= 1.2 && state.targetAngle === 0) {
+          line2 = `P:000d F:0 L:${lChar} S `;
+        }
+
+        const blink = alertMode ? (Math.floor(state.elapsed * 3) % 2) : 0;
+        const sig = line1 + "|" + line2 + "|" + blink;
+        if (sig === state.lastLcdSig) return;
+        state.lastLcdSig = sig;
+
+        const g = lcdCtx.createLinearGradient(0, 0, 0, 176);
+        if (alertMode && blink === 0) { g.addColorStop(0, "#991b1b"); g.addColorStop(1, "#7f1d1d"); }
+        else { g.addColorStop(0, "#0284c7"); g.addColorStop(1, "#075985"); }
+        lcdCtx.fillStyle = g; lcdCtx.fillRect(0, 0, 512, 176);
+
+        lcdCtx.fillStyle = "rgba(0,20,45,0.22)";
+        for (let r = 0; r < 2; r++) for (let c = 0; c < 16; c++) lcdCtx.fillRect(16 + c * 30.2, 22 + r * 74, 27, 56);
+
+        lcdCtx.fillStyle = "#e0f2fe";
+        lcdCtx.font = "bold 39px 'Courier New', Consolas, monospace";
+        lcdCtx.textBaseline = "middle";
+        lcdCtx.fillText(line1.slice(0, 16), 18, 52);
+        lcdCtx.fillText(line2.slice(0, 16), 18, 126);
+        lcdTexture.needsUpdate = true;
+      }
+
+      // Pantalla VFD
+      const vfdCanvas = document.createElement("canvas"); vfdCanvas.width = 256; vfdCanvas.height = 96;
+      const vfdCtx = vfdCanvas.getContext("2d");
+      const vfdTexture = new THREE.CanvasTexture(vfdCanvas); vfdTexture.encoding = THREE.sRGBEncoding;
+
+      function updateVfdTexture() {
+        let txt = "60.0 Hz", col = "#22c55e";
+        if (state.eStop) { txt = "EMERG"; col = "#ef4444"; }
+        else if (state.smokeAlarm) { txt = "HUMO"; col = "#ef4444"; }
+        else if (state.maintenanceMode) { txt = "MANT"; col = "#f59e0b"; }
+        else if (state.homingActive) { txt = "STOP"; col = "#38bdf8"; }
+        state.vfdText = txt;
+        if (txt === state.lastVfdSig) return;
+        state.lastVfdSig = txt;
+
+        vfdCtx.fillStyle = "#090d16"; vfdCtx.fillRect(0, 0, 256, 96);
+        vfdCtx.strokeStyle = "#1e293b"; vfdCtx.lineWidth = 4; vfdCtx.strokeRect(2, 2, 252, 92);
+        vfdCtx.fillStyle = col; vfdCtx.shadowColor = col; vfdCtx.shadowBlur = 12;
+        vfdCtx.font = "bold 50px 'Courier New', monospace"; vfdCtx.textAlign = "center"; vfdCtx.textBaseline = "middle";
+        vfdCtx.fillText(txt, 128, 52); vfdCtx.shadowBlur = 0;
+        vfdTexture.needsUpdate = true;
+      }
+
+      function createGlowTex(rgbaCenter) {
+        const c = document.createElement("canvas"); c.width = 64; c.height = 64;
+        const ctx = c.getContext("2d");
+        const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        g.addColorStop(0, rgbaCenter);
+        g.addColorStop(0.45, "rgba(255,255,255,0.65)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+        return new THREE.CanvasTexture(c);
+      }
+
+      /* -----------------------------------------------------------------------
+         7. MATERIALES Y ESTRUCTURA DEL GABINETE 3D
+         ----------------------------------------------------------------------- */
+      const shellMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.48, metalness: 0.62 });
+      const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.88 });
+      const backplateMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.55 });
+      const louverBladeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.36, metalness: 0.72 });
+      const ductMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.15 });
+      const blackPlasticMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.2 });
+
+      const cabinetGroup = new THREE.Group();
+      scene.add(cabinetGroup);
+
+      function addShellBox(w, h, d, x, y, z) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), shellMat);
+        m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+        cabinetGroup.add(m); return m;
+      }
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.18, 0.76), darkMetalMat);
+      plinth.position.set(0, -0.99, 0); plinth.castShadow = true; plinth.receiveShadow = true;
+      cabinetGroup.add(plinth);
+
+      addShellBox(1.44, 1.84, 0.04, 0, 0, -0.40);   // Fondo
+      addShellBox(1.44, 0.04, 0.84, 0, 0.90, 0);    // Techo
+      addShellBox(1.44, 0.04, 0.84, 0, -0.90, 0);   // Piso
+
+      // Pared izquierda con abertura inferior izquierda
+      addShellBox(0.04, 1.09, 0.80, -0.70, 0.355, 0);
+      addShellBox(0.04, 0.25, 0.80, -0.70, -0.775, 0);
+      addShellBox(0.04, 0.46, 0.17, -0.70, -0.42, 0.315);
+      addShellBox(0.04, 0.46, 0.17, -0.70, -0.42, -0.315);
+
+      // Pared derecha con abertura superior derecha
+      addShellBox(0.04, 0.27, 0.80, 0.70, 0.765, 0);
+      addShellBox(0.04, 0.99, 0.80, 0.70, -0.405, 0);
+      addShellBox(0.04, 0.54, 0.16, 0.70, 0.36, 0.32);
+      addShellBox(0.04, 0.54, 0.16, 0.70, 0.36, -0.32);
+
+      /* -----------------------------------------------------------------------
+         8. PUERTA FRONTAL ACRÍLICA + LCD 1602 + 3 PILOTOS LED
+         ----------------------------------------------------------------------- */
+      const doorPivot = new THREE.Group();
+      doorPivot.position.set(-0.70, 0, 0.415);
+      cabinetGroup.add(doorPivot);
+
+      const doorFrameGroup = new THREE.Group();
+      doorFrameGroup.position.set(0.70, 0, 0);
+      doorPivot.add(doorFrameGroup);
+
+      const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x263244, roughness: 0.42, metalness: 0.68 });
+      function addDoorRail(w, h, d, x, y, z) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), doorFrameMat);
+        m.position.set(x, y, z); m.castShadow = true; doorFrameGroup.add(m);
+      }
+      addDoorRail(1.42, 0.22, 0.036, 0, 0.80, 0);
+      addDoorRail(1.42, 0.12, 0.036, 0, -0.85, 0);
+      addDoorRail(0.10, 1.50, 0.036, -0.66, -0.05, 0);
+      addDoorRail(0.10, 1.50, 0.036, 0.66, -0.05, 0);
+
+      const acrylicPane = new THREE.Mesh(
+        new THREE.BoxGeometry(1.22, 1.48, 0.012),
+        new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.22, roughness: 0.08, depthWrite: false })
+      );
+      acrylicPane.position.set(0, -0.05, 0);
+      doorFrameGroup.add(acrylicPane);
+
+      const lockBase = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.025), darkMetalMat);
+      lockBase.position.set(0.65, -0.04, 0.028); doorFrameGroup.add(lockBase);
+      const lockHandle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, 0.03), chromeMat);
+      lockHandle.position.set(0.65, -0.04, 0.048); doorFrameGroup.add(lockHandle);
+
+      [-0.62, 0, 0.62].forEach(hy => {
+        const h = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.09, 12), chromeMat);
+        h.position.set(-0.71, hy, 0.01); doorFrameGroup.add(h);
+      });
+
+      const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.165, 0.022), blackPlasticMat);
+      lcdBezel.position.set(-0.24, 0.80, 0.024); doorFrameGroup.add(lcdBezel);
+      const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.135), new THREE.MeshBasicMaterial({ map: lcdTexture }));
+      lcdScreen.position.set(-0.24, 0.80, 0.037); doorFrameGroup.add(lcdScreen);
+
+      function createPilot(x, hex) {
+        const g = new THREE.Group(); g.position.set(x, 0.80, 0.022);
+        const bz = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.024, 18), chromeMat);
+        bz.rotation.x = Math.PI / 2; g.add(bz);
+        const mat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.12, roughness: 0.2 });
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(0.026, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), mat);
+        lens.rotation.x = Math.PI / 2; lens.position.z = 0.008; g.add(lens);
+        doorFrameGroup.add(g); return mat;
+      }
+      const pilotGreenMat  = createPilot(0.24, 0x10b981);
+      const pilotOrangeMat = createPilot(0.39, 0xf59e0b);
+      const pilotRedMat    = createPilot(0.54, 0xef4444);
+
+      /* -----------------------------------------------------------------------
+         9. INTERIOR INDUSTRIAL (PLC, VFD, CONTACTORES, MCBs, FUENTE, MQ-2)
+         ----------------------------------------------------------------------- */
+      const interiorGroup = new THREE.Group();
+      cabinetGroup.add(interiorGroup);
+
+      const backplate = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.62, 0.018), backplateMat);
+      backplate.position.set(0, 0, -0.355); backplate.receiveShadow = true;
+      interiorGroup.add(backplate);
+
+      // Tira LED superior interna
+      const ledHousing = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.032, 0.055), chromeMat);
+      ledHousing.position.set(0, 0.86, 0.02); interiorGroup.add(ledHousing);
+      const ledStripMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 1.8 });
+      const ledStripBar = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.014, 0.036), ledStripMat);
+      ledStripBar.position.set(0, 0.84, 0.02); interiorGroup.add(ledStripBar);
+      const internalLight = new THREE.PointLight(0xf0f9ff, 1.55, 3.2, 1.4);
+      internalLight.position.set(0, 0.72, 0.08); interiorGroup.add(internalLight);
+
+      // Rieles DIN y canaletas
+      [0.46, -0.02, -0.52].forEach(ry => {
+        const din = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.05, 0.016), chromeMat);
+        din.position.set(0, ry, -0.338); interiorGroup.add(din);
+      });
+      [[1.12,0.06,0,0.70],[1.12,0.06,0,0.23],[1.12,0.06,0,-0.29],[1.12,0.06,0,-0.71],[0.055,1.46,-0.55,0],[0.055,1.46,0.55,0]].forEach(d => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(d[0], d[1], 0.055), ductMat);
+        m.position.set(d[2], d[3], -0.32); interiorGroup.add(m);
+      });
+
+      // Fuente DIN
+      const psuGroup = new THREE.Group(); psuGroup.position.set(-0.40, 0.46, -0.255); interiorGroup.add(psuGroup);
+      psuGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.23, 0.14), new THREE.MeshStandardMaterial({ color: 0x3f4c5e, roughness: 0.35, metalness: 0.7 })));
+      const psuLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.5 });
+      const psuLed = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 10), psuLedMat);
+      psuLed.position.set(-0.04, 0.02, 0.072); psuGroup.add(psuLed);
+
+      // PLC Modular
+      const plcGroup = new THREE.Group(); plcGroup.position.set(-0.06, 0.46, -0.26); interiorGroup.add(plcGroup);
+      const plcMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.35 });
+      const plcTeal = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.4 });
+      const plcLeds = [];
+      let plcX = -0.15;
+      [0.15, 0.075, 0.075, 0.075].forEach((mw, idx) => {
+        const mx = plcX + mw / 2; plcX += mw + 0.006;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(mw, 0.22, 0.13), plcMat);
+        b.position.set(mx, 0, 0); plcGroup.add(b);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(mw * 0.92, 0.026, 0.008), plcTeal);
+        st.position.set(mx, 0.082, 0.066); plcGroup.add(st);
+        for (let l = 0; l < (idx === 0 ? 4 : 3); l++) {
+          const c = (idx === 0 && l === 0) ? 0x22c55e : (l === 1 ? 0x38bdf8 : 0xfbbf24);
+          const lm = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.2 });
+          const led = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.008, 0.008), lm);
+          led.position.set(mx - mw * 0.28 + l * 0.022, 0.038, 0.067); plcGroup.add(led);
+          plcLeds.push({ mat: lm, phase: idx * 1.7 + l * 2.3, isRun: idx === 0 && l === 0 });
+        }
+      });
+
+      // Breakers MCB
+      const mcbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+      for (let i = 0; i < 4; i++) {
+        const bx = 0.24 + i * 0.064;
+        const mcb = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.17, 0.10), mcbMat);
+        mcb.position.set(bx, 0.46, -0.28); interiorGroup.add(mcb);
+        const lv = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 0.032), blackPlasticMat);
+        lv.position.set(bx, 0.47, -0.22); lv.rotation.x = -0.35; interiorGroup.add(lv);
+      }
+
+      // Variador de Frecuencia (VFD)
+      const vfdGroup = new THREE.Group(); vfdGroup.position.set(-0.29, -0.02, -0.23); interiorGroup.add(vfdGroup);
+      const vfdHs = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.34, 0.05), chromeMat);
+      vfdHs.position.set(0, 0, -0.085); vfdGroup.add(vfdHs);
+      vfdGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.31, 0.15), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.45 })));
+      const vfdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.068), new THREE.MeshBasicMaterial({ map: vfdTexture }));
+      vfdScreen.position.set(0, 0.075, 0.077); vfdGroup.add(vfdScreen);
+
+      // 3 Contactores + Relés Térmicos
+      const contMat = new THREE.MeshStandardMaterial({ color: 0x273449, roughness: 0.45 });
+      const relMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5 });
+      [0.05, 0.23, 0.41].forEach(cx => {
+        const cg = new THREE.Group(); cg.position.set(cx, 0.03, -0.255); interiorGroup.add(cg);
+        cg.add(new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.16, 0.14), contMat));
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.012), new THREE.MeshStandardMaterial({ color: 0x2563eb }));
+        cap.position.set(0, 0.01, 0.072); cg.add(cap);
+        const rel = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.105, 0.125), relMat);
+        rel.position.set(0, -0.132, -0.005); cg.add(rel);
+      });
+
+      // Borneras DIN
+      [0x94a3b8,0x94a3b8,0x94a3b8,0x2563eb,0x2563eb,0x22c55e,0xeab308,0x94a3b8,0x94a3b8,0x94a3b8].forEach((tc, i) => {
+        const tb = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.095, 0.085), new THREE.MeshStandardMaterial({ color: tc, roughness: 0.6 }));
+        tb.position.set(-0.24 + i * 0.048, -0.52, -0.29); interiorGroup.add(tb);
+      });
+
+      // ---- SENSOR MQ-2 DE HUMO/GAS EN 3D (PIN A7) SOBRE VFD / CONTACTORES ----
+      const mq2Group = new THREE.Group();
+      mq2Group.position.set(-0.18, 0.23, -0.245);
+      interiorGroup.add(mq2Group);
+
+      const mq2Pcb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.085, 0.014),
+        new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.25 })
+      );
+      mq2Group.add(mq2Pcb);
+
+      const mq2Base = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.018, 20), blackPlasticMat);
+      mq2Base.rotation.x = Math.PI / 2; mq2Base.position.set(0, 0.005, 0.016);
+      mq2Group.add(mq2Base);
+
+      const mq2MeshBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.029, 0.029, 0.036, 20),
+        new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.28, metalness: 0.85 })
+      );
+      mq2MeshBody.rotation.x = Math.PI / 2; mq2MeshBody.position.set(0, 0.005, 0.042);
+      mq2Group.add(mq2MeshBody);
+
+      const mq2CapRing = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.004, 10, 20), chromeMat);
+      mq2CapRing.position.set(0, 0.005, 0.060);
+      mq2Group.add(mq2CapRing);
+
+      const mq2LedMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 2.0 });
+      const mq2Led = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 12, 12), mq2LedMat);
+      mq2Led.position.set(0.038, -0.026, 0.012);
+      mq2Group.add(mq2Led);
+
+      /* -----------------------------------------------------------------------
+         10. VENTILACIÓN FLUJO CRUZADO + SELLADO DOBLE + LIMIT SWITCH 0° HOME
+         ----------------------------------------------------------------------- */
+      function addRectFrame(parent, xPos, wZ, hY, thick, depthX, mat) {
+        const g = new THREE.Group(); g.position.x = xPos;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(depthX, thick, wZ + thick * 2), mat); top.position.y = hY / 2 + thick / 2;
+        const bot = new THREE.Mesh(new THREE.BoxGeometry(depthX, thick, wZ + thick * 2), mat); bot.position.y = -hY / 2 - thick / 2;
+        const frt = new THREE.Mesh(new THREE.BoxGeometry(depthX, hY, thick), mat); frt.position.z = wZ / 2 + thick / 2;
+        const bck = new THREE.Mesh(new THREE.BoxGeometry(depthX, hY, thick), mat); bck.position.z = -wZ / 2 - thick / 2;
+        g.add(top, bot, frt, bck); parent.add(g);
+      }
+
+      function createIndustrialFan(xPos, facingRight) {
+        const fg = new THREE.Group(); fg.position.x = xPos;
+        addRectFrame(fg, 0, 0.36, 0.36, 0.032, 0.052, blackPlasticMat);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.016, 10, 24), darkMetalMat);
+        ring.rotation.y = Math.PI / 2; fg.add(ring);
+        const rotor = new THREE.Group(); fg.add(rotor);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.042, 16), darkMetalMat);
+        hub.rotation.z = Math.PI / 2; rotor.add(hub);
+        const bMat = new THREE.MeshStandardMaterial({ color: facingRight ? 0xef4444 : 0x0ea5e9, roughness: 0.38, metalness: 0.3 });
+        for (let b = 0; b < 7; b++) {
+          const arm = new THREE.Group(); arm.rotation.x = (b / 7) * Math.PI * 2;
+          const bm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.125, 0.042), bMat);
+          bm.position.set(0, 0.105, 0); bm.rotation.y = facingRight ? 0.42 : -0.42;
+          arm.add(bm); rotor.add(arm);
+        }
+        return { group: fg, rotor };
+      }
+
+      // ADMISIÓN INFERIOR IZQUIERDA (5 paletas Solaire + filtro + inyector 12V)
+      const intakeGroup = new THREE.Group(); intakeGroup.position.set(-0.70, -0.42, 0); cabinetGroup.add(intakeGroup);
+      addRectFrame(intakeGroup, -0.042, 0.46, 0.46, 0.028, 0.075, darkMetalMat);
+      const dustFilterMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.018, 0.455, 0.455),
+        new THREE.MeshStandardMaterial({ map: createDustFilterTexture(), roughness: 0.78 })
+      );
+      dustFilterMesh.position.set(-0.008, 0, 0); intakeGroup.add(dustFilterMesh);
+
+      const intakeBlades = [];
+      for (let i = 0; i < 5; i++) {
+        const pv = new THREE.Group(); pv.position.set(-0.048, -0.23 + 0.092 * (i + 0.5), 0);
+        pv.add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.097, 0.452), louverBladeMat));
+        intakeGroup.add(pv); intakeBlades.push(pv);
+      }
+      const intakeLinkageRod = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.42, 0.012), chromeMat);
+      intakeLinkageRod.position.set(-0.072, 0, 0.242); intakeGroup.add(intakeLinkageRod);
+      const intakeFan = createIndustrialFan(0.052, false); intakeGroup.add(intakeFan.group);
+
+      // EXTRACCIÓN SUPERIOR DERECHA (6 paletas Solaire + varilla + NEMA 17 + extractor 12V)
+      const exhaustGroup = new THREE.Group(); exhaustGroup.position.set(0.70, 0.36, 0); cabinetGroup.add(exhaustGroup);
+      addRectFrame(exhaustGroup, 0.045, 0.48, 0.54, 0.028, 0.082, darkMetalMat);
+      const exhaustFan = createIndustrialFan(-0.052, true); exhaustGroup.add(exhaustFan.group);
+
+      const exhaustBlades = [];
+      for (let i = 0; i < 6; i++) {
+        const pv = new THREE.Group(); pv.position.set(0.052, -0.27 + 0.09 * (i + 0.5), 0);
+        pv.add(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.095, 0.472), louverBladeMat));
+        const cr = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.014, 0.01), chromeMat); cr.position.set(0.018, 0, 0.252); pv.add(cr);
+        exhaustGroup.add(pv); exhaustBlades.push(pv);
+      }
+      const exhaustLinkageGroup = new THREE.Group(); exhaustLinkageGroup.position.set(0.086, 0, 0.262); exhaustGroup.add(exhaustLinkageGroup);
+      exhaustLinkageGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.54, 0.012), chromeMat));
+      const upperCamTab = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.038, 0.022), new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7 }));
+      upperCamTab.position.set(-0.006, 0.285, 0); exhaustLinkageGroup.add(upperCamTab);
+
+      // Motor NEMA 17
+      const nemaGroup = new THREE.Group(); nemaGroup.position.set(0.068, -0.355, 0.255); exhaustGroup.add(nemaGroup);
+      nemaGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.052, 0.082), blackPlasticMat));
+      const nc1 = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.016, 0.084), chromeMat); nc1.position.y = 0.034; nemaGroup.add(nc1);
+      const nc2 = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.016, 0.084), chromeMat); nc2.position.y = -0.034; nemaGroup.add(nc2);
+      const nemaShaftGroup = new THREE.Group(); nemaShaftGroup.position.set(0, 0.058, 0); nemaGroup.add(nemaShaftGroup);
+      nemaShaftGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.036, 14), chromeMat));
+      const nArm = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.01, 0.014), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+      nArm.position.set(0.016, 0.012, 0); nemaShaftGroup.add(nArm);
+
+      // FINAL DE CARRERA (LIMIT SWITCH 0° HOME)
+      const lsGroup = new THREE.Group(); lsGroup.position.set(0.755, 0.725, 0.262); cabinetGroup.add(lsGroup);
+      lsGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.095, 0.056), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 })));
+      const lsHead = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.032, 0.052), darkMetalMat); lsHead.position.y = -0.058; lsGroup.add(lsHead);
+      const lsRedBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.022, 14), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+      lsRedBtn.position.set(0.016, -0.075, 0); lsGroup.add(lsRedBtn);
+      const lsLeverPivot = new THREE.Group(); lsLeverPivot.position.set(-0.012, -0.066, 0.028); lsGroup.add(lsLeverPivot);
+      const lsArm = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.008, 0.008), chromeMat); lsArm.position.set(0.028, -0.014, 0); lsArm.rotation.z = -0.32; lsLeverPivot.add(lsArm);
+      const lsRoller = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.016, 14), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      lsRoller.rotation.x = Math.PI / 2; lsRoller.position.set(0.052, -0.024, 0); lsLeverPivot.add(lsRoller);
+      const lsLedMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 2.2 });
+      const lsLed = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 12), lsLedMat); lsLed.position.set(0.036, 0.01, 0.014); lsGroup.add(lsLed);
+
+      /* -----------------------------------------------------------------------
+         11. PARTÍCULAS TÉRMICAS (FLUJO CRUZADO) Y PARTÍCULAS DE HUMO (MQ-2)
+         ----------------------------------------------------------------------- */
+      const P_COUNT = 200;
+      const pPos = new Float32Array(P_COUNT * 3), pCol = new Float32Array(P_COUNT * 3);
+      const pData = Array.from({ length: P_COUNT }, () => ({
+        t: Math.random(), spd: 0.78 + Math.random() * 0.45,
+        ly: (Math.random() - 0.5) * 0.32, lz: (Math.random() - 0.5) * 0.34, ph: Math.random() * 6.28
+      }));
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+      pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
+      const pMat = new THREE.PointsMaterial({
+        size: 0.075, map: createGlowTex("rgba(255,255,255,1)"),
+        vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const thermalPts = new THREE.Points(pGeo, pMat);
+      scene.add(thermalPts);
+
+      const cCold = new THREE.Color(0x0ea5e9), cCyan = new THREE.Color(0x38bdf8), cWarm = new THREE.Color(0xfacc15), cHot = new THREE.Color(0xf97316), cRed = new THREE.Color(0xef4444), cTmp = new THREE.Color();
+
+      function updateThermalParticles(dt) {
+        const active = state.fanSpeed > 0.04 && state.currentAngle > 6;
+        pMat.opacity += ((active ? (state.fanLevel >= 2 ? 0.95 : 0.72) : 0) - pMat.opacity) * Math.min(1, dt * 6);
+        thermalPts.visible = pMat.opacity > 0.01;
+        if (!thermalPts.visible) return;
+
+        const baseSpd = 0.24 + state.fanSpeed * 0.42;
+        for (let i = 0; i < P_COUNT; i++) {
+          const p = pData[i];
+          p.t = (p.t + dt * baseSpd * p.spd) % 1;
+          let x, y, z;
+          if (p.t < 0.18) {
+            const u = p.t / 0.18; x = -1.16 + u * 0.54; y = -0.42 + p.ly * 0.85; z = p.lz * 0.85;
+            cTmp.copy(cCold).lerp(cCyan, u);
+          } else if (p.t < 0.80) {
+            const u = (p.t - 0.18) / 0.62, su = u * u * (3 - 2 * u);
+            x = -0.62 + u * 1.24;
+            y = -0.42 + su * 0.78 + Math.sin(u * 6.28 + p.ph) * 0.05 + p.ly * 0.75;
+            z = p.lz * 0.8 + Math.cos(u * 9.4 + p.ph) * 0.05;
+            if (u < 0.42) cTmp.copy(cCyan).lerp(cWarm, u / 0.42);
+            else if (u < 0.75) cTmp.copy(cWarm).lerp(cHot, (u - 0.42) / 0.33);
+            else cTmp.copy(cHot).lerp(cRed, (u - 0.75) / 0.25);
+          } else {
+            const u = (p.t - 0.80) / 0.20;
+            x = 0.62 + u * 0.70; y = 0.36 + p.ly * (0.85 + u * 0.3) + u * 0.12; z = p.lz * (0.8 + u * 0.3);
+            cTmp.copy(cHot).lerp(cRed, 0.5 + u * 0.5);
+          }
+          pPos[i*3] = x; pPos[i*3+1] = y; pPos[i*3+2] = z;
+          pCol[i*3] = cTmp.r; pCol[i*3+1] = cTmp.g; pCol[i*3+2] = cTmp.b;
+        }
+        pGeo.attributes.position.needsUpdate = true;
+        pGeo.attributes.color.needsUpdate = true;
+      }
+
+      // B) Partículas de Humo Gris Oscuro (MQ-2 >= Umbral)
+      const S_COUNT = 90;
+      const sPos = new Float32Array(S_COUNT * 3);
+      const sData = Array.from({ length: S_COUNT }, () => ({
+        t: Math.random(), spd: 0.28 + Math.random() * 0.25,
+        ox: -0.22 + (Math.random() - 0.5) * 0.55, oz: -0.20 + (Math.random() - 0.5) * 0.25, ph: Math.random() * 6.28
+      }));
+      const sGeo = new THREE.BufferGeometry();
+      sGeo.setAttribute("position", new THREE.BufferAttribute(sPos, 3));
+      const sMat = new THREE.PointsMaterial({
+        size: 0.22, map: createGlowTex("rgba(148,163,184,0.85)"),
+        color: 0x64748b, transparent: true, opacity: 0, depthWrite: false
+      });
+      const smokePts = new THREE.Points(sGeo, sMat);
+      scene.add(smokePts);
+
+      function updateSmokeParticles(dt) {
+        const showSmoke = state.smokeAlarm;
+        sMat.opacity += ((showSmoke ? 0.68 : 0) - sMat.opacity) * Math.min(1, dt * 4);
+        smokePts.visible = sMat.opacity > 0.01;
+        if (!smokePts.visible) return;
+        for (let i = 0; i < S_COUNT; i++) {
+          const s = sData[i];
+          s.t = (s.t + dt * s.spd) % 1;
+          sPos[i*3]   = s.ox + Math.sin(s.t * 5 + s.ph) * (0.04 + s.t * 0.14);
+          sPos[i*3+1] = -0.10 + s.t * 0.92;
+          sPos[i*3+2] = s.oz + Math.cos(s.t * 4 + s.ph) * (0.03 + s.t * 0.10);
+        }
+        sGeo.attributes.position.needsUpdate = true;
+      }
+
+      /* -----------------------------------------------------------------------
+         12. CONEXIÓN EN VIVO (MQTT NUBE WSS + WEBSOCKET LOCAL)
+         ----------------------------------------------------------------------- */
+      const wsBadge = document.getElementById("ws-status-badge");
+      const wsLastJson = document.getElementById("ws-last-json");
+      const espLwtBadge = document.getElementById("esp-lwt-badge");
+
+      function setWsBadge(st) {
+        state.wsState = st;
+        if (st === "connected") { wsBadge.textContent = "● Conectado"; wsBadge.className = "val-green"; }
+        else if (st === "connecting") { wsBadge.textContent = "● Conectando…"; wsBadge.className = "val-amber"; }
+        else { wsBadge.textContent = "● Desconectado"; wsBadge.className = "val-red"; }
+      }
+
+      function setEspLwtStatus(mode) {
+        if (mode === "online") {
+          espLwtBadge.textContent = "ESP32: ONLINE";
+          espLwtBadge.className = "val-green";
+        } else if (mode === "offline") {
+          espLwtBadge.textContent = "ESP32: OFFLINE";
+          espLwtBadge.className = "val-red";
+        } else {
+          espLwtBadge.textContent = "ESP32: SIN SEÑAL";
+          espLwtBadge.className = "val-muted";
+        }
+      }
+
+      function processIncomingTelemetry(rawPayload) {
+        wsLastJson.textContent = rawPayload;
+        try {
+          const d = JSON.parse(rawPayload);
+          if (typeof d.temp !== "undefined") state.temp = Number(d.temp) || 0;
+          if (typeof d.hum !== "undefined") state.humidity = Number(d.hum) || 0;
+          if (typeof d.gas !== "undefined") state.mq2 = Number(d.gas) || 0;
+          else if (typeof d.mq2 !== "undefined") state.mq2 = Number(d.mq2) || 0;
+          if (typeof d.mq2_ok !== "undefined") state.mq2Installed = Boolean(Number(d.mq2_ok));
+          if (typeof d.pos !== "undefined") state.targetAngle = Math.max(0, Math.min(180, Number(d.pos) || 0));
+          if (typeof d.light !== "undefined") state.lightOn = Boolean(Number(d.light));
+          else if (typeof d.luz !== "undefined") state.lightOn = Boolean(Number(d.luz));
+          if (typeof d.maint !== "undefined") state.maintenanceMode = Boolean(Number(d.maint));
+          if (typeof d.estop !== "undefined") state.eStop = Boolean(Number(d.estop));
+          if (typeof d.smoke !== "undefined") state.liveSmoke = Boolean(Number(d.smoke));
+          if (typeof d.fan !== "undefined") {
+            const fanOn = Boolean(Number(d.fan));
+            state.fanLevel = fanOn ? (state.temp > state.t2 ? 2 : 1) : 0;
+          }
+          if (state.liveProtocol === "mqtt") {
+            setEspLwtStatus("online");
+          }
+          syncButtonsUI();
+        } catch (e) {
+          // Ignorar tramas no JSON
+        }
+      }
+
+      function sendRemoteCommand(obj) {
+        if (state.dataSource !== "live" || state.wsState !== "connected") return;
+        const payload = JSON.stringify(obj);
+        if (state.liveProtocol === "mqtt") {
+          if (!state.mqttClient || !state.mqttClient.connected) return;
+          try {
+            state.mqttClient.publish(`${state.mqttPrefix}/comandos`, payload);
+          } catch (err) {
+            console.warn("Error publicando comando MQTT:", err);
+          }
+        } else {
+          if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+          try {
+            state.ws.send(payload);
+          } catch (err) {
+            console.warn("Error enviando comando WS:", err);
+          }
+        }
+      }
+
+      function connectMqttCloud() {
+        if (typeof window.mqtt === "undefined") {
+          showToast("❌ Librería MQTT.js no cargada (revisa conexión a Internet)");
+          return;
+        }
+        const url = document.getElementById("mqtt-url").value.trim();
+        const user = document.getElementById("mqtt-user").value.trim();
+        const pass = document.getElementById("mqtt-pass").value;
+        const rawPrefix = document.getElementById("mqtt-prefix").value.trim().replace(/^\/+|\/+$/g, "");
+        const prefix = rawPrefix || "edwin_gabinete_2026";
+
+        if (!url) { showToast("⚠️ Ingresa una URL WSS válida para el Broker MQTT"); return; }
+        disconnectRemote(true);
+        state.mqttPrefix = prefix;
+        setWsBadge("connecting");
+        setEspLwtStatus("none");
+        logEvent("info", `Conectando MQTT WSS a ${url} (${prefix})…`);
+
+        const options = {
+          clientId: "scada_3d_" + Math.random().toString(16).slice(2, 10),
+          clean: true,
+          connectTimeout: 8000,
+          reconnectPeriod: 4000
+        };
+        if (user) options.username = user;
+        if (pass) options.password = pass;
+
+        try {
+          const client = window.mqtt.connect(url, options);
+          state.mqttClient = client;
+          const topicTelemetry = `${prefix}/telemetria`;
+          const topicStatus = `${prefix}/estado`;
+
+          client.on("connect", () => {
+            if (state.mqttClient !== client) return;
+            setWsBadge("connected");
+            ui.headerSource.textContent = "MQTT NUBE";
+            client.subscribe([topicTelemetry, topicStatus], () => {
+              showToast("☁️ Conectado al Broker MQTT en la nube");
+              logEvent("ok", `MQTT conectado (${topicTelemetry})`);
+            });
+          });
+
+          client.on("message", (topic, message) => {
+            if (state.mqttClient !== client) return;
+            const text = message.toString();
+            if (topic === topicStatus) {
+              const up = text.trim().toUpperCase();
+              if (up === "ONLINE" || up === "1") setEspLwtStatus("online");
+              else if (up === "OFFLINE" || up === "0") setEspLwtStatus("offline");
+            } else if (topic === topicTelemetry) {
+              processIncomingTelemetry(text);
+            }
+          });
+
+          client.on("reconnect", () => {
+            if (state.mqttClient === client) setWsBadge("connecting");
+          });
+
+          client.on("error", () => {
+            if (state.mqttClient === client) {
+              logEvent("warn", "Error de conexión MQTT WSS");
+            }
+          });
+
+          client.on("close", () => {
+            if (state.mqttClient === client) setWsBadge("disconnected");
+          });
+        } catch (err) {
+          setWsBadge("disconnected");
+          showToast("❌ URL Broker MQTT inválida");
+        }
+      }
+
+      function connectWebSocket() {
+        const url = document.getElementById("ws-url").value.trim();
+        if (!url) { showToast("⚠️ Ingresa una URL WebSocket válida"); return; }
+        disconnectRemote(true);
+        setWsBadge("connecting");
+        logEvent("info", `Conectando WS a ${url}…`);
+        try {
+          const ws = new WebSocket(url);
+          state.ws = ws;
+          ws.onopen = () => {
+            setWsBadge("connected");
+            ui.headerSource.textContent = "EN VIVO WS";
+            showToast("📡 Conectado al ESP32 por WebSockets");
+            logEvent("ok", `WebSocket conectado (${url})`);
+          };
+          ws.onmessage = ev => processIncomingTelemetry(ev.data);
+          ws.onerror = () => {
+            setWsBadge("disconnected");
+            logEvent("warn", "Error de conexión WebSocket con ESP32");
+          };
+          ws.onclose = () => {
+            if (state.ws === ws) state.ws = null;
+            setWsBadge("disconnected");
+          };
+        } catch (err) {
+          setWsBadge("disconnected");
+          showToast("❌ URL WebSocket inválida");
+        }
+      }
+
+      function connectRemote() {
+        if (state.liveProtocol === "mqtt") connectMqttCloud();
+        else connectWebSocket();
+      }
+
+      function disconnectRemote(silent) {
+        if (state.mqttClient) {
+          try { state.mqttClient.end(true); } catch (e) {}
+          state.mqttClient = null;
+        }
+        if (state.ws) {
+          try { state.ws.close(); } catch (e) {}
+          state.ws = null;
+        }
+        setWsBadge("disconnected");
+        setEspLwtStatus("none");
+        if (!silent) {
+          logEvent("info", "Conexión remota desconectada manualmente");
+          showToast("🔌 Desconectado");
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+         13. GRÁFICA EN VIVO 2D (ÚLTIMOS 60 PUNTOS: TEMP °C Y MQ-2 PPM)
+         ----------------------------------------------------------------------- */
+      const chartCanvas = document.getElementById("live-chart");
+      const chartCtx = chartCanvas.getContext("2d");
+
+      function sampleAndDrawChart() {
+        state.historyTemp.push(state.temp);
+        state.historyMq2.push(state.mq2Installed ? state.mq2 : 0);
+        if (state.historyTemp.length > 60) state.historyTemp.shift();
+        if (state.historyMq2.length > 60) state.historyMq2.shift();
+
+        const w = chartCanvas.width, h = chartCanvas.height;
+        chartCtx.clearRect(0, 0, w, h);
+
+        chartCtx.strokeStyle = "rgba(148,163,184,0.12)";
+        chartCtx.lineWidth = 1;
+        for (let i = 1; i <= 3; i++) {
+          const y = (h / 4) * i;
+          chartCtx.beginPath(); chartCtx.moveTo(0, y); chartCtx.lineTo(w, y); chartCtx.stroke();
+        }
+
+        const yT2 = h - ((state.t2 - 15) / 30) * (h - 14) - 7;
+        chartCtx.strokeStyle = "rgba(249,115,22,0.35)";
+        chartCtx.setLineDash([4, 4]);
+        chartCtx.beginPath(); chartCtx.moveTo(0, yT2); chartCtx.lineTo(w, yT2); chartCtx.stroke();
+        chartCtx.setLineDash([]);
+
+        function drawSeries(arr, minV, maxV, strokeCol) {
+          if (arr.length < 2) return;
+          chartCtx.strokeStyle = strokeCol;
+          chartCtx.lineWidth = 2;
+          chartCtx.beginPath();
+          for (let i = 0; i < arr.length; i++) {
+            const x = (i / 59) * (w - 8) + 4;
+            const norm = Math.max(0, Math.min(1, (arr[i] - minV) / (maxV - minV)));
+            const y = h - norm * (h - 14) - 7;
+            if (i === 0) chartCtx.moveTo(x, y); else chartCtx.lineTo(x, y);
+          }
+          chartCtx.stroke();
+        }
+
+        drawSeries(state.historyTemp, 15, 45, "#38bdf8");
+        if (state.mq2Installed) drawSeries(state.historyMq2, 0, 1000, "#f59e0b");
+      }
+
+      /* -----------------------------------------------------------------------
+         14. LÓGICA PRINCIPAL SCADA, SEGURIDAD Y ACTUALIZACIÓN DE INTERFAZ
+         ----------------------------------------------------------------------- */
+      const ui = {
+        hudPill: document.getElementById("hud-status-pill"),
+        hudText: document.getElementById("hud-status-text"),
+        hudFilterPill: document.getElementById("hud-filter-pill"),
+        bannerSmoke: document.getElementById("banner-smoke"),
+        bannerFilter: document.getElementById("banner-filter"),
+        headerSource: document.getElementById("header-source-tag"),
+        telVfd: document.getElementById("tel-vfd-badge"),
+        telTemp: document.getElementById("tel-temp"),
+        telHum: document.getElementById("tel-hum"),
+        telMq2: document.getElementById("tel-mq2"),
+        telAngle: document.getElementById("tel-angle"),
+        telLimit: document.getElementById("tel-limit"),
+        telFansLight: document.getElementById("tel-fans-light"),
+        angleBar: document.getElementById("angle-fill-bar"),
+        sliderTemp: document.getElementById("slider-temp"),
+        sliderHum: document.getElementById("slider-hum"),
+        sliderMq2: document.getElementById("slider-mq2"),
+        labelTemp: document.getElementById("label-temp"),
+        labelHum: document.getElementById("label-hum"),
+        labelMq2: document.getElementById("label-mq2"),
+        selectMq2: document.getElementById("select-mq2-mode"),
+        btnLight: document.getElementById("btn-light"),
+        btnDoor: document.getElementById("btn-door"),
+        btnXray: document.getElementById("btn-xray"),
+        btnMaint: document.getElementById("btn-maint"),
+        btnHoming: document.getElementById("btn-homing"),
+        btnEstop: document.getElementById("btn-estop"),
+        toast: document.getElementById("toast-box")
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        ui.toast.textContent = msg;
+        ui.toast.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ui.toast.classList.remove("visible"), 2700);
+      }
+
+      function syncButtonsUI() {
+        const effLight = state.lightOn && !state.eStop;
+        ui.btnLight.textContent = effLight ? "💡 Luz Interna: ON" : "💡 Luz Interna: OFF";
+        ui.btnLight.classList.toggle("active-green", effLight);
+        ui.btnDoor.textContent = state.doorOpen ? "🚪 Puerta: Abierta" : "🚪 Puerta: Cerrada";
+        ui.btnDoor.classList.toggle("active-blue", state.doorOpen);
+        ui.btnXray.textContent = state.xrayOn ? "🩻 Rayos-X: ON" : "🩻 Rayos-X: OFF";
+        ui.btnXray.classList.toggle("active-blue", state.xrayOn);
+        ui.btnMaint.textContent = state.maintenanceMode ? "🔧 Mant.: ACTIVO" : "🔧 Mantenimiento";
+        ui.btnMaint.classList.toggle("active-amber", state.maintenanceMode);
+        ui.btnHoming.classList.toggle("active-blue", state.homingActive);
+
+        if (state.eStop) {
+          ui.btnEstop.textContent = "🔄 Rearmar Sistema (Homing)";
+          ui.btnEstop.classList.remove("btn-estop"); ui.btnEstop.classList.add("btn-rearm");
+        } else {
+          ui.btnEstop.textContent = "🛑 Paro de Emergencia";
+          ui.btnEstop.classList.remove("btn-rearm"); ui.btnEstop.classList.add("btn-estop");
+        }
+      }
+
+      let prevSmokeState = false;
+      let prevClogState = false;
+
+      function updateControlLogic(dt) {
+        state.elapsed += dt;
+        const isLiveConnected = (state.dataSource === "live" && state.wsState === "connected");
+
+        const smokeNow = isLiveConnected
+          ? (state.liveSmoke || (state.mq2Installed && state.mq2 >= state.mq2Max))
+          : (state.mq2Installed && state.mq2 >= state.mq2Max);
+        state.smokeAlarm = smokeNow;
+        if (smokeNow && !prevSmokeState) {
+          logEvent("crit", `ALERTA HUMO MQ-2 (${Math.round(state.mq2)} ppm) — Confinamiento 0° + Ventiladores OFF`);
+          showToast("🚨 ALERTA HUMO MQ-2: Cerrando persianas a 0° y apagando ventiladores");
+        } else if (!smokeNow && prevSmokeState) {
+          logEvent("ok", "Nivel MQ-2 normalizado — Fin de confinamiento por humo");
+        }
+        prevSmokeState = smokeNow;
+
+        if (state.eStop) {
+          state.targetAngle = state.currentAngle;
+          state.fanLevel = 0;
+        }
+        else if (state.smokeAlarm) {
+          state.targetAngle = 0;
+          state.fanLevel = 0;
+        }
+        else if (state.homingActive) {
+          state.targetAngle = 0;
+          state.fanLevel = 0;
+          if (state.currentAngle <= 0.4) {
+            state.currentAngle = 0;
+            state.homingHoldTimer += dt;
+            if (state.homingHoldTimer >= 0.8) {
+              state.homingActive = false;
+              state.homingHoldTimer = 0;
+              syncButtonsUI();
+              logEvent("ok", "Homing completado — Limit Switch 0° HOME activado");
+              showToast("✅ Homing completado (0° HOME)");
+            }
+          }
+        }
+        else if (state.maintenanceMode && !isLiveConnected) {
+          state.maintPhase += dt * 0.72;
+          const wave = (1 - Math.cos(state.maintPhase)) * 0.5;
+          state.targetAngle = (wave < 0.08 ? 0 : (wave - 0.08) / 0.92) * 180;
+          state.fanLevel = 1.15;
+        }
+        else if (!isLiveConnected) {
+          if (state.temp < state.t1) { state.targetAngle = 0; state.fanLevel = 0; }
+          else if (state.temp <= state.t2) { state.targetAngle = 90; state.fanLevel = 1; }
+          else { state.targetAngle = 180; state.fanLevel = 2; }
+        }
+
+        if (!state.eStop) {
+          const step = (state.homingActive || state.smokeAlarm ? 105 : 85) * dt;
+          const diff = state.targetAngle - state.currentAngle;
+          state.currentAngle = Math.abs(diff) <= step ? state.targetAngle : state.currentAngle + Math.sign(diff) * step;
+        }
+
+        const targetFan = state.eStop ? 0 : state.fanLevel;
+        state.fanSpeed += (targetFan - state.fanSpeed) * Math.min(1, dt * 4.5);
+
+        if (!state.eStop && !state.smokeAlarm && state.currentAngle >= 175 && state.fanLevel > 0 && state.temp > 38.0) {
+          state.clogTimer += dt;
+          if (state.clogTimer >= 4.0) state.clogAlert = true;
+        } else {
+          state.clogTimer = 0;
+          state.clogAlert = false;
+        }
+        if (state.clogAlert && !prevClogState) {
+          logEvent("warn", "Alerta predictiva: posible filtro antipolvo obstruido (T > 38°C con compuerta al 180°)");
+        }
+        prevClogState = state.clogAlert;
+
+        state.limitSwitchActive = state.currentAngle <= 1.2;
+
+        const openRad = (state.currentAngle / 180) * (Math.PI * 0.48);
+        intakeBlades.forEach(b => { b.rotation.z = openRad; });
+        intakeLinkageRod.position.x = -0.048 - 0.028 * Math.cos(openRad);
+        intakeLinkageRod.position.y = -0.028 * Math.sin(openRad);
+
+        exhaustBlades.forEach(b => { b.rotation.z = -openRad; });
+        exhaustLinkageGroup.position.x = 0.052 + 0.034 * Math.cos(openRad);
+        exhaustLinkageGroup.position.y = -0.034 * Math.sin(openRad);
+        nemaShaftGroup.rotation.y = -(state.currentAngle / 180) * Math.PI * 2;
+
+        const eng = Math.max(0, 1 - state.currentAngle / 14);
+        lsLeverPivot.rotation.z = eng * 0.34;
+        lsRedBtn.position.y = -0.075 + eng * 0.011;
+        lsLedMat.emissiveIntensity = state.limitSwitchActive ? 2.4 : 0.08;
+
+        const spin = dt * state.fanSpeed * 11.5;
+        intakeFan.rotor.rotation.x += spin;
+        exhaustFan.rotor.rotation.x -= spin;
+
+        state.doorAngle += ((state.doorOpen ? -Math.PI * 0.62 : 0) - state.doorAngle) * Math.min(1, dt * 6.5);
+        doorPivot.rotation.y = state.doorAngle;
+
+        const lightOn = state.lightOn && !state.eStop;
+        internalLight.intensity = lightOn ? 1.55 : 0;
+        ledStripMat.emissiveIntensity = lightOn ? 1.85 : 0.05;
+
+        const blinkSlow = Math.sin(state.elapsed * 5.2) > 0;
+        const blinkFast = Math.sin(state.elapsed * 12.0) > 0;
+        pilotGreenMat.emissiveIntensity  = (!state.eStop && !state.smokeAlarm && !state.maintenanceMode) ? 2.1 : 0.08;
+        pilotOrangeMat.emissiveIntensity = (state.maintenanceMode && !state.eStop && !state.smokeAlarm && blinkSlow) ? 2.4 : 0.08;
+        pilotRedMat.emissiveIntensity    = ((state.eStop || state.smokeAlarm) && blinkFast) ? 2.8 : 0.08;
+
+        if (!state.mq2Installed) {
+          mq2LedMat.color.setHex(0x64748b); mq2LedMat.emissive.setHex(0x64748b); mq2LedMat.emissiveIntensity = 0.12;
+        } else if (state.smokeAlarm) {
+          mq2LedMat.color.setHex(0xef4444); mq2LedMat.emissive.setHex(0xef4444); mq2LedMat.emissiveIntensity = blinkFast ? 3.0 : 0.2;
+        } else if (state.mq2 >= state.mq2Max * 0.6) {
+          mq2LedMat.color.setHex(0xf59e0b); mq2LedMat.emissive.setHex(0xf59e0b); mq2LedMat.emissiveIntensity = 1.8;
+        } else {
+          mq2LedMat.color.setHex(0x10b981); mq2LedMat.emissive.setHex(0x10b981); mq2LedMat.emissiveIntensity = 1.8;
+        }
+
+        plcLeds.forEach(item => {
+          if (state.eStop) item.mat.emissiveIntensity = 0.08;
+          else if (item.isRun) item.mat.emissiveIntensity = 2.0;
+          else item.mat.emissiveIntensity = Math.sin(state.elapsed * 5.5 + item.phase) > 0.15 ? 1.8 : 0.12;
+        });
+        psuLedMat.emissiveIntensity = state.eStop ? 0.25 : 1.8;
+
+        state.chartTimer += dt;
+        if (state.chartTimer >= 0.5) {
+          state.chartTimer = 0;
+          sampleAndDrawChart();
+        }
+
+        updateLcdTexture();
+        updateVfdTexture();
+        updateTelemetryUI();
+      }
+
+      function updateTelemetryUI() {
+        ui.telTemp.textContent = state.temp.toFixed(1) + " °C";
+        ui.telHum.textContent = Math.round(state.humidity) + " %";
+        ui.telAngle.textContent = state.currentAngle.toFixed(1) + "°";
+        ui.angleBar.style.width = ((state.currentAngle / 180) * 100).toFixed(1) + "%";
+        ui.telVfd.textContent = "VFD: " + state.vfdText;
+        ui.telVfd.style.color = (state.eStop || state.smokeAlarm) ? "#f87171" : (state.maintenanceMode ? "#fbbf24" : "#34d399");
+
+        if (!state.mq2Installed) {
+          ui.telMq2.textContent = "RESERVADO";
+          ui.telMq2.className = "metric-value small val-muted";
+        } else {
+          ui.telMq2.textContent = Math.round(state.mq2) + " ppm";
+          ui.telMq2.className = "metric-value " + (state.smokeAlarm ? "val-red" : (state.mq2 >= state.mq2Max * 0.6 ? "val-amber" : "val-green"));
+        }
+
+        ui.telLimit.textContent = state.limitSwitchActive ? "ACTIVADO (0°)" : "LIBRE (ABIERTO)";
+        ui.telLimit.className = "metric-value small " + (state.limitSwitchActive ? "val-green" : "val-amber");
+
+        const lTxt = (state.lightOn && !state.eStop) ? "LUZ ON" : "LUZ OFF";
+        const fTxt = state.fanLevel >= 2 ? "MAX (N2)" : (state.fanLevel > 0 ? (state.maintenanceMode ? "ON (MANT)" : "ON (N1)") : "OFF");
+        ui.telFansLight.textContent = fTxt + " | " + lTxt;
+        ui.telFansLight.className = "metric-value small " + (state.fanLevel > 0 ? "val-blue" : "val-muted");
+
+        ui.bannerSmoke.classList.toggle("show", state.smokeAlarm);
+        ui.bannerFilter.classList.toggle("show", state.clogAlert);
+        ui.hudFilterPill.style.display = state.clogAlert ? "inline-flex" : "none";
+
+        let pillCls = "status-pill ", label = "";
+        if (state.eStop) { pillCls += "pill-estop"; label = "PARO DE EMERGENCIA — BLOQUEADO"; }
+        else if (state.smokeAlarm) { pillCls += "pill-smoke"; label = "CONFINAMIENTO POR HUMO (0°)"; }
+        else if (state.homingActive) { pillCls += "pill-homing"; label = "EJECUTANDO HOMING -> 0°"; }
+        else if (state.maintenanceMode) { pillCls += "pill-maint"; label = "MANTENIMIENTO (BARRIDO + VENT. ON)"; }
+        else if (state.currentAngle <= 1.2 && state.targetAngle === 0) { pillCls += "pill-sealed"; label = "SELLADO DOBLE 100%"; }
+        else if (state.targetAngle === 90) { pillCls += "pill-vent1"; label = "VENTILACIÓN ACTIVA — NIVEL 1 (90°)"; }
+        else { pillCls += "pill-vent2"; label = "VENTILACIÓN ACTIVA — NIVEL 2 (180°)"; }
+        ui.hudPill.className = pillCls;
+        ui.hudText.textContent = label;
+      }
+
+      /* -----------------------------------------------------------------------
+         15. EVENTOS DE INTERFAZ SCADA
+         ----------------------------------------------------------------------- */
+      const tabSim = document.getElementById("tab-sim");
+      const tabLive = document.getElementById("tab-live");
+      const simPanel = document.getElementById("sim-panel");
+      const wsPanel = document.getElementById("ws-panel");
+      const liveProtocolSelect = document.getElementById("live-protocol");
+      const mqttFields = document.getElementById("mqtt-fields");
+      const wsLocalFields = document.getElementById("ws-local-fields");
+
+      tabSim.addEventListener("click", () => {
+        state.dataSource = "sim";
+        tabSim.classList.add("active"); tabLive.classList.remove("active");
+        simPanel.style.display = "block"; wsPanel.classList.remove("visible");
+        ui.headerSource.textContent = "SIMULACIÓN";
+        logEvent("info", "Fuente de datos cambiada a Simulación");
+      });
+      tabLive.addEventListener("click", () => {
+        state.dataSource = "live";
+        tabLive.classList.add("active"); tabSim.classList.remove("active");
+        simPanel.style.display = "none"; wsPanel.classList.add("visible");
+        ui.headerSource.textContent = state.liveProtocol === "mqtt" ? "MQTT NUBE" : "EN VIVO WS";
+        logEvent("info", "Fuente de datos cambiada a En Vivo (Nube / WS)");
+      });
+
+      liveProtocolSelect.addEventListener("change", e => {
+        if (state.liveProtocol === e.target.value) return;
+        disconnectRemote(true);
+        state.liveProtocol = e.target.value;
+        if (state.liveProtocol === "mqtt") {
+          mqttFields.style.display = "flex";
+          wsLocalFields.style.display = "none";
+          ui.headerSource.textContent = "MQTT NUBE";
+        } else {
+          mqttFields.style.display = "none";
+          wsLocalFields.style.display = "flex";
+          ui.headerSource.textContent = "EN VIVO WS";
+        }
+      });
+
+      document.getElementById("btn-ws-connect").addEventListener("click", connectRemote);
+      document.getElementById("btn-ws-disconnect").addEventListener("click", () => disconnectRemote(false));
+
+      ui.sliderTemp.addEventListener("input", e => {
+        state.temp = parseFloat(e.target.value);
+        ui.labelTemp.textContent = state.temp.toFixed(1) + " °C";
+      });
+      ui.sliderHum.addEventListener("input", e => {
+        state.humidity = parseInt(e.target.value, 10);
+        ui.labelHum.textContent = state.humidity + " %";
+      });
+      ui.sliderMq2.addEventListener("input", e => {
+        state.mq2 = parseInt(e.target.value, 10);
+        ui.labelMq2.textContent = state.mq2 + " ppm";
+      });
+      ui.selectMq2.addEventListener("change", e => {
+        state.mq2Installed = (e.target.value === "connected");
+        logEvent("info", state.mq2Installed ? "Sensor MQ-2 configurado: Conectado en A7" : "Sensor MQ-2 marcado como Reservado / No instalado");
+        showToast(state.mq2Installed ? "💨 MQ-2 activo en pin A7" : "ℹ️ MQ-2 marcado como Reservado");
+      });
+      document.getElementById("btn-sim-smoke").addEventListener("click", () => {
+        if (!state.mq2Installed) {
+          state.mq2Installed = true;
+          ui.selectMq2.value = "connected";
+        }
+        state.mq2 = state.mq2 >= state.mq2Max ? 85 : Math.max(state.mq2Max + 180, 620);
+        ui.sliderMq2.value = state.mq2;
+        ui.labelMq2.textContent = state.mq2 + " ppm";
+      });
+
+      document.getElementById("btn-apply-sp").addEventListener("click", () => {
+        const nt1 = parseFloat(document.getElementById("sp-t1").value);
+        const nt2 = parseFloat(document.getElementById("sp-t2").value);
+        const nmq = parseInt(document.getElementById("sp-mq2").value, 10);
+        if (isNaN(nt1) || isNaN(nt2) || isNaN(nmq) || nt1 >= nt2) {
+          showToast("⚠️ Verifica que T1 sea menor que T2"); return;
+        }
+        state.t1 = nt1; state.t2 = nt2; state.mq2Max = nmq;
+        sendRemoteCommand({ cmd: "setpoints", t1: nt1, t2: nt2, mq2_max: nmq });
+        logEvent("ok", `Umbrales actualizados: T1=${nt1}°C, T2=${nt2}°C, MQ2=${nmq}ppm`);
+        showToast(`💾 Umbrales guardados (T1:${nt1}° | T2:${nt2}° | MQ2:${nmq})`);
+      });
+
+      ui.btnLight.addEventListener("click", () => {
+        if (state.eStop) { showToast("⚠️ Sistema en Paro de Emergencia"); return; }
+        state.lightOn = !state.lightOn;
+        sendRemoteCommand({ light: state.lightOn ? 1 : 0 });
+        logEvent("info", `Luz interna ${state.lightOn ? "ENCENDIDA" : "APAGADA"}`);
+        syncButtonsUI();
+      });
+      ui.btnDoor.addEventListener("click", () => { state.doorOpen = !state.doorOpen; syncButtonsUI(); });
+      ui.btnXray.addEventListener("click", () => {
+        state.xrayOn = !state.xrayOn;
+        shellMat.transparent = state.xrayOn;
+        shellMat.opacity = state.xrayOn ? 0.16 : 1.0;
+        shellMat.depthWrite = !state.xrayOn;
+        shellMat.needsUpdate = true;
+        syncButtonsUI();
+      });
+      ui.btnMaint.addEventListener("click", () => {
+        if (state.eStop) { showToast("⚠️ Rearma el Paro de Emergencia primero"); return; }
+        state.maintenanceMode = !state.maintenanceMode;
+        if (state.maintenanceMode) { state.homingActive = false; state.maintPhase = 0; }
+        sendRemoteCommand({ maint: state.maintenanceMode ? 1 : 0 });
+        logEvent(state.maintenanceMode ? "warn" : "ok", state.maintenanceMode ? "Modo Mantenimiento ACTIVADO (barrido + ventiladores ON)" : "Modo Mantenimiento finalizado");
+        syncButtonsUI();
+      });
+      ui.btnHoming.addEventListener("click", () => {
+        if (state.eStop) { showToast("⚠️ Rearma el sistema primero"); return; }
+        state.maintenanceMode = false; state.homingActive = true; state.homingHoldTimer = 0;
+        sendRemoteCommand({ cmd: "homing" });
+        logEvent("info", "Secuencia Homing iniciada hacia 0° HOME");
+        syncButtonsUI();
+      });
+      ui.btnEstop.addEventListener("click", () => {
+        if (!state.eStop) {
+          state.eStop = true; state.maintenanceMode = false; state.homingActive = false;
+          state.savedLightBeforeEStop = state.lightOn; state.lightOn = false;
+          sendRemoteCommand({ estop: 1 });
+          logEvent("crit", "PARO DE EMERGENCIA ACTIVADO — Motores, ventiladores y luz bloqueados");
+          showToast("🛑 PARO DE EMERGENCIA ACTIVADO");
+        } else {
+          state.eStop = false; state.lightOn = state.savedLightBeforeEStop;
+          state.homingActive = true; state.homingHoldTimer = 0;
+          sendRemoteCommand({ reset: 1 });
+          logEvent("ok", "Sistema rearmado — Ejecutando Homing obligatorio a 0°");
+          showToast("🔄 Sistema rearmado: ejecutando Homing…");
+        }
+        syncButtonsUI();
+      });
+
+      document.getElementById("btn-export-csv").addEventListener("click", exportEventsCSV);
+      document.querySelectorAll(".cam-btn").forEach(b => b.addEventListener("click", () => applyCameraPreset(b.dataset.preset)));
+
+      const scadaPanel = document.getElementById("scada-panel");
+      const mobBtn = document.getElementById("btn-mobile-toggle");
+      mobBtn.addEventListener("click", () => {
+        const col = scadaPanel.classList.toggle("collapsed");
+        mobBtn.textContent = col ? "▲ SCADA" : "▼ Ocultar";
+      });
+
+      /* -----------------------------------------------------------------------
+         16. RESIZEOBSERVER Y BUCLE DE RENDERIZADO
+         ----------------------------------------------------------------------- */
+      function resizeRenderer() {
+        const w = viewportWrap.clientWidth, h = viewportWrap.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        camera.aspect = w / h; camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      }
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(resizeRenderer).observe(viewportWrap);
+      window.addEventListener("resize", resizeRenderer);
+
+      syncButtonsUI();
+      updateLcdTexture();
+      updateVfdTexture();
+      resizeRenderer();
+      sampleAndDrawChart();
+      logEvent("ok", "Gemelo Digital 3D SCADA iniciado (Sellado Doble + MQ-2 + MQTT)");
+      document.getElementById("status-overlay").classList.add("hidden");
+
+      let lastTime = performance.now();
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+        updateControlLogic(dt);
+        updateThermalParticles(dt);
+        updateSmokeParticles(dt);
+        updateOrbitCamera(dt);
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(animate);
+    }
+  </script>
+</body>
+</html>
